@@ -1,0 +1,1400 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Charan Teja — 3D Virtual World Portfolio | AI &amp; ML Developer</title>
+  <meta name="description" content="Immersive 3D WebGL portfolio of Charan Teja — First-Year B.Tech CSE (AI &amp; ML) student, aspiring software developer, researcher, and freelancer.">
+  <meta property="og:title" content="Charan Teja — 3D Virtual World Portfolio">
+  <meta property="og:description" content="Explore Charan Teja's AI &amp; ML projects, interactive 3D skills orbit, technical research, and freelance services.">
+  <meta property="og:type" content="website">
+
+  <!-- Tailwind CSS + Inline Fork Tokens (Self-Contained) -->
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            void: '#05050A',
+            'void-surface': '#0B0B14',
+            'void-card': 'rgba(15, 16, 28, 0.72)',
+            'neon-cyan': '#00F0FF',
+            'neon-violet': '#8A2BE2',
+            'neon-magenta': '#FF2E93',
+            'ink-primary': '#F4F7FF',
+            'ink-muted': '#A2ACC4',
+            'status-done': '#10B981'
+          },
+          fontFamily: {
+            display: ['"Syne"', 'sans-serif'],
+            body: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+
+  <!-- Three.js, GSAP + ScrollTrigger, Lenis (CDN, no build step) -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js"></script>
+
+  <style>
+    .material-symbols-outlined {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    html, body {
+      background-color: #05050A;
+      color: #F4F7FF;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+    }
+    /* Full-Page Lateral Presentation Deck */
+    #deck-viewport {
+      position: relative;
+      width: 100vw;
+      height: calc(100vh - 4rem);
+      overflow: hidden;
+    }
+    #deck-track {
+      display: flex;
+      width: 600vw;
+      height: 100%;
+      will-change: transform;
+      transition: transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .deck-slide {
+      width: 100vw;
+      height: 100%;
+      flex-shrink: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(0, 240, 255, 0.3) transparent;
+    }
+    .deck-slide::-webkit-scrollbar { width: 5px; }
+    .deck-slide::-webkit-scrollbar-track { background: transparent; }
+    .deck-slide::-webkit-scrollbar-thumb { background: rgba(0, 240, 255, 0.28); border-radius: 9999px; }
+    /* Subtle Film Grain */
+    .film-grain {
+      background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 0);
+      background-size: 24px 24px;
+    }
+    /* Glassmorphism Cards */
+    .glass-panel {
+      background: rgba(13, 15, 28, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(0, 240, 255, 0.18);
+      box-shadow: 0 0 28px rgba(138, 43, 226, 0.12);
+    }
+    .glass-panel:hover {
+      border-color: rgba(0, 240, 255, 0.5);
+      box-shadow: 0 0 36px rgba(0, 240, 255, 0.18);
+    }
+    /* Custom Trailing Cursor (desktop pointer only) */
+    #custom-cursor {
+      position: fixed;
+      top: 0; left: 0;
+      width: 24px; height: 24px;
+      border-radius: 9999px;
+      border: 1.5px solid #00F0FF;
+      box-shadow: 0 0 18px rgba(0, 240, 255, 0.55);
+      pointer-events: none;
+      z-index: 9999;
+      transform: translate(-50%, -50%);
+      transition: width 180ms ease, height 180ms ease, border-color 180ms ease, background-color 180ms ease;
+      display: none;
+    }
+    @media (pointer: fine) {
+      #custom-cursor { display: block; }
+    }
+    #custom-cursor.is-hover {
+      width: 44px; height: 44px;
+      border-color: #FF2E93;
+      background-color: rgba(255, 46, 147, 0.12);
+      box-shadow: 0 0 26px rgba(255, 46, 147, 0.6);
+    }
+    /* Interactive Vibrant Hero Typography */
+    @keyframes neonFlow {
+      0%, 100% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+    }
+    .hero-vibrant-text {
+      background: linear-gradient(90deg, #00F0FF 0%, #8A2BE2 35%, #FF2E93 70%, #00F0FF 100%);
+      background-size: 220% auto;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      animation: neonFlow 6s ease infinite;
+      filter: drop-shadow(0 0 24px rgba(0, 240, 255, 0.25));
+    }
+    .hero-letter {
+      display: inline-block;
+      transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), filter 220ms ease;
+      cursor: default;
+    }
+    .hero-letter:hover {
+      transform: translateY(-10px) scale(1.12) rotate(-3deg);
+      filter: drop-shadow(0 0 18px rgba(255, 46, 147, 0.75));
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #custom-cursor { display: none !important; }
+      .hero-vibrant-text { animation: none; }
+      * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body class="font-body antialiased selection:bg-neon-magenta selection:text-void">
+
+  <!-- =========================================================
+       8. ANIMATED LOADING HUD (Non-blocking reveal into 3D scene)
+       ========================================================= -->
+  <div id="loader-screen" class="fixed bottom-5 right-5 z-50 glass-panel rounded-xl px-4 py-3 flex items-center gap-3 pointer-events-none transition-opacity duration-300">
+    <span class="w-2 h-2 rounded-full bg-neon-cyan animate-pulse"></span>
+    <span class="font-mono text-xs text-ink-primary">WebGL World</span>
+    <div class="w-20 h-1 bg-void-surface rounded-full overflow-hidden border border-neon-cyan/20">
+      <div id="loader-bar" class="h-full w-full bg-gradient-to-r from-neon-cyan via-neon-violet to-neon-magenta"></div>
+    </div>
+    <span id="loader-percent" class="font-mono text-xs text-neon-cyan tabular-nums">100%</span>
+  </div>
+
+  <!-- Custom Cursor -->
+  <div id="custom-cursor" aria-hidden="true"></div>
+
+  <!-- Full-Screen Fixed WebGL Canvas -->
+  <canvas id="webgl-world" class="fixed inset-0 w-full h-full z-0 pointer-events-none" aria-hidden="true"></canvas>
+  <div class="fixed inset-0 z-0 film-grain pointer-events-none" aria-hidden="true"></div>
+
+  <!-- =========================================================
+       STICKY MINIMAL NAVIGATION + AUDIO + WEBXR CONTROLS
+       ========================================================= -->
+  <header class="sticky top-0 z-40 border-b border-neon-cyan/15 bg-void/75 backdrop-blur-md">
+    <div class="max-w-[1200px] mx-auto px-4 md:px-6 h-16 flex items-center justify-between gap-4">
+      <a href="#zone-about" data-slide-link="0" class="hoverable flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan rounded">
+        <span class="w-2.5 h-2.5 rounded-full bg-neon-cyan shadow-[0_0_12px_#00F0FF]"></span>
+        <span class="font-display font-bold text-base tracking-wide text-ink-primary">CHARAN TEJA</span>
+      </a>
+
+      <nav aria-label="Virtual zones" class="hidden md:flex items-center gap-5">
+        <a href="#zone-about" data-slide-link="0" class="deck-nav-link hoverable font-mono text-xs uppercase tracking-wider text-neon-cyan transition-colors">01. Portfolio</a>
+        <a href="#zone-skills" data-slide-link="1" class="deck-nav-link hoverable font-mono text-xs uppercase tracking-wider text-ink-muted hover:text-neon-cyan transition-colors">02. Skills</a>
+        <a href="#zone-projects" data-slide-link="2" class="deck-nav-link hoverable font-mono text-xs uppercase tracking-wider text-ink-muted hover:text-neon-cyan transition-colors">03. Projects</a>
+        <a href="#zone-playground" data-slide-link="3" class="deck-nav-link hoverable font-mono text-xs uppercase tracking-wider text-ink-muted hover:text-neon-cyan transition-colors">04. Sandbox</a>
+        <a href="#zone-endorsements" data-slide-link="4" class="deck-nav-link hoverable font-mono text-xs uppercase tracking-wider text-ink-muted hover:text-neon-cyan transition-colors">05. Endorsements</a>
+        <a href="#zone-contact" data-slide-link="5" class="deck-nav-link hoverable font-mono text-xs uppercase tracking-wider text-ink-muted hover:text-neon-cyan transition-colors">06. Contact</a>
+      </nav>
+
+      <div class="flex items-center gap-2">
+        <button id="vr-btn" type="button" class="hidden hoverable items-center gap-1.5 px-3 py-1.5 rounded-full border border-neon-violet/50 bg-neon-violet/15 font-mono text-xs text-ink-primary hover:border-neon-cyan cursor-pointer">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">vrpano</span>
+          <span>Enter VR</span>
+        </button>
+        <button id="audio-toggle" type="button" aria-pressed="false" class="hoverable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-neon-cyan/30 bg-void-surface/80 font-mono text-xs text-ink-muted hover:text-neon-cyan hover:border-neon-cyan transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan">
+          <span id="audio-icon" class="material-symbols-outlined text-[16px]" aria-hidden="true">volume_off</span>
+          <span id="audio-label">Audio: Off</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="deck-viewport" class="relative z-10">
+    <div id="deck-track">
+    <!-- =========================================================
+         SLIDE 01: PORTFOLIO / HERO
+         ========================================================= -->
+    <section id="zone-about" class="deck-slide">
+      <div class="max-w-[1200px] mx-auto px-4 md:px-6 py-10 pb-20 min-h-full flex flex-col justify-center gap-10">
+      <div class="max-w-4xl mx-auto flex flex-col items-center text-center gap-6">
+        <h1 id="hero-heading" aria-label="Portfolio" class="scramble-heading hoverable font-display text-6xl sm:text-7xl md:text-8xl font-extrabold tracking-tight leading-none whitespace-nowrap select-none text-center">
+          <span class="hero-vibrant-text"><span class="hero-letter">P</span><span class="hero-letter">o</span><span class="hero-letter">r</span><span class="hero-letter">t</span><span class="hero-letter">f</span><span class="hero-letter">o</span><span class="hero-letter">l</span><span class="hero-letter">i</span><span class="hero-letter">o</span></span>
+        </h1>
+        <p id="hero-summary" class="font-body text-lg sm:text-xl md:text-2xl font-medium text-ink-primary max-w-3xl leading-relaxed text-pretty">
+          I'm Charan Teja, a CSE student specializing in AI and ML. I build responsive websites, explore artificial intelligence, conduct technical research, craft presentations, edit videos, and develop practical digital solutions.
+        </p>
+        <div class="flex items-center justify-center pt-3">
+          <a href="#zone-contact" data-slide-link="5" class="magnetic-btn hoverable group glass-panel inline-flex items-center gap-3 px-7 py-3.5 rounded-full !border-neon-cyan/60 bg-gradient-to-r from-neon-cyan/15 via-neon-violet/15 to-neon-magenta/15 text-ink-primary font-semibold text-sm shadow-[0_0_28px_rgba(0,240,255,0.22)] hover:!border-neon-magenta/80 hover:shadow-[0_0_36px_rgba(0,240,255,0.45),0_0_24px_rgba(255,46,147,0.3)] transition-all duration-300">
+            <span class="w-2 h-2 rounded-full bg-neon-cyan shadow-[0_0_10px_#00F0FF] animate-pulse"></span>
+            <span class="tracking-wide">Start a Conversation</span>
+            <span class="material-symbols-outlined text-[18px] text-neon-cyan group-hover:translate-x-0.5 transition-transform" aria-hidden="true">chat_bubble</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- Research Interests & Services Strip -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-5 pt-8">
+        <div class="glass-panel rounded-xl p-6 flex flex-col gap-2.5 !border-neon-cyan/45">
+          <span class="font-mono text-xs font-semibold tracking-wider text-neon-cyan uppercase">Research Focus</span>
+          <p class="font-body text-sm text-ink-primary leading-relaxed">Neural Networks, Deep Learning, LLMs, Transformer Architecture, SaaS &amp; Mechanical Engineering.</p>
+        </div>
+        <div class="glass-panel rounded-xl p-6 flex flex-col gap-2.5 !border-purple-400/50">
+          <span class="font-mono text-xs font-semibold tracking-wider text-purple-300 uppercase">Freelance Services</span>
+          <p class="font-body text-sm text-ink-primary leading-relaxed">Responsive Web Dev, Technical Research, Reports, Canva/Slides Decks, Video Editing &amp; CRM Setup.</p>
+        </div>
+        <div class="glass-panel rounded-xl p-6 flex flex-col gap-2.5 !border-pink-400/50">
+          <span class="font-mono text-xs font-semibold tracking-wider text-pink-300 uppercase">Open-Source Goal</span>
+          <p class="font-body text-sm text-ink-primary leading-relaxed">Contributing to open source, preparing for Google Summer of Code (GSoC), and startup collaboration.</p>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SLIDE 02: INTERACTIVE SKILLS 3D SPHERE
+         ========================================================= -->
+    <section id="zone-skills" class="deck-slide">
+      <div class="max-w-[1200px] mx-auto px-4 md:px-6 py-10 pb-24 min-h-full flex flex-col justify-center gap-8">
+      <div class="flex flex-col items-center text-center">
+        <h2 class="scramble-heading font-display text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-center">
+          <span class="hero-vibrant-text">Skills</span>
+        </h2>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <!-- Left: Interactive 3D Sphere Stage -->
+        <div class="lg:col-span-7 glass-panel rounded-2xl p-6 flex flex-col justify-between gap-4 min-h-[420px]">
+          <div class="flex items-center justify-between gap-4">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-neon-cyan shadow-[0_0_10px_#00F0FF]"></span>
+              <span class="font-mono text-xs text-ink-muted">Drag or hover to rotate · Click any node to inspect</span>
+            </div>
+            <span class="font-mono text-[11px] text-neon-violet tabular-nums" id="skills-count-badge">12 Nodes</span>
+          </div>
+
+          <div id="skills-3d-stage" class="relative flex-1 min-h-[320px] flex items-center justify-center overflow-hidden select-none cursor-grab active:cursor-grabbing">
+            <!-- Subtle Orbital Ring Backdrop -->
+            <div class="pointer-events-none absolute w-[260px] h-[260px] sm:w-[300px] sm:h-[300px] rounded-full border border-neon-cyan/20 shadow-[0_0_50px_rgba(0,240,255,0.08)]"></div>
+            <div class="pointer-events-none absolute w-[210px] h-[210px] sm:w-[240px] sm:h-[240px] rounded-full border border-dashed border-neon-violet/30 rotate-12"></div>
+            <div class="pointer-events-none absolute w-3 h-3 rounded-full bg-neon-magenta/80 shadow-[0_0_24px_#FF2E93]"></div>
+            <!-- 3D Projected Skill Nodes injected by JS -->
+          </div>
+        </div>
+
+        <!-- Right: Active Skill Inspector & Quick-Select List -->
+        <div class="lg:col-span-5 glass-panel rounded-2xl p-6 md:p-8 flex flex-col justify-between gap-6">
+          <div class="flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <span id="skill-detail-category" class="px-2.5 py-0.5 rounded border border-neon-cyan/40 bg-neon-cyan/10 font-mono text-[11px] uppercase text-neon-cyan">Programming</span>
+              <span id="skill-detail-index" class="font-mono text-xs text-neon-magenta tabular-nums">01 / 12</span>
+            </div>
+            <h3 id="skill-detail-name" class="font-display text-2xl md:text-3xl font-bold text-ink-primary">Python</h3>
+            <p id="skill-detail-desc" class="font-body text-sm md:text-base text-ink-muted leading-relaxed">Applied in Digital Detective (Missions 00–08) and GitHub Repository Analyzer concept.</p>
+          </div>
+
+          <div class="flex flex-col gap-2.5 pt-4 border-t border-neon-cyan/15">
+            <span class="font-mono text-[11px] uppercase tracking-wider text-ink-muted">Select Skill Node</span>
+            <div id="skills-pill-list" class="flex flex-wrap gap-2">
+              <!-- Populated dynamically from CONFIG.skills -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Freelancing & AI Platforms Strip -->
+      <div class="flex flex-col gap-4 pt-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-mono text-xs uppercase tracking-widest text-neon-cyan">Freelancing &amp; AI Platforms</span>
+          <span class="font-mono text-[11px] text-ink-muted">LLMs, research engines &amp; modern AI workflows</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="glass-panel rounded-xl p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display font-bold text-[15px] text-ink-primary whitespace-nowrap">Google AI Studio</span>
+              <span class="font-mono text-[10px] uppercase px-2 py-0.5 rounded border border-neon-cyan/35 bg-neon-cyan/10 text-neon-cyan shrink-0 whitespace-nowrap">Gemini</span>
+            </div>
+            <p class="font-body text-xs text-ink-muted leading-relaxed">Prompt engineering, multimodal testing, and rapid Gemini API prototyping for AI workflows.</p>
+          </div>
+          <div class="glass-panel rounded-xl p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display font-bold text-[15px] text-ink-primary whitespace-nowrap">Google Search</span>
+              <span class="font-mono text-[10px] uppercase px-2 py-0.5 rounded border border-neon-violet/45 bg-neon-violet/15 text-purple-300 shrink-0 whitespace-nowrap">Grounding</span>
+            </div>
+            <p class="font-body text-xs text-ink-muted leading-relaxed">Real-time technical discovery, documentation lookup, and source-backed verification.</p>
+          </div>
+          <div class="glass-panel rounded-xl p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display font-bold text-[15px] text-ink-primary whitespace-nowrap">ChatGPT</span>
+              <span class="font-mono text-[10px] uppercase px-2 py-0.5 rounded border border-neon-magenta/35 bg-neon-magenta/10 text-neon-magenta shrink-0 whitespace-nowrap">OpenAI</span>
+            </div>
+            <p class="font-body text-xs text-ink-muted leading-relaxed">Structured reasoning, code iteration, architecture brainstorming, and rapid ideation.</p>
+          </div>
+          <div class="glass-panel rounded-xl p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display font-bold text-[15px] text-ink-primary whitespace-nowrap">Claude</span>
+              <span class="font-mono text-[10px] uppercase px-2 py-0.5 rounded border border-neon-violet/45 bg-neon-violet/15 text-purple-300 shrink-0 whitespace-nowrap">Anthropic</span>
+            </div>
+            <p class="font-body text-xs text-ink-muted leading-relaxed">Long-context codebase analysis, technical writing, and nuanced system synthesis.</p>
+          </div>
+          <div class="glass-panel rounded-xl p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display font-bold text-[15px] text-ink-primary whitespace-nowrap">NotebookLM</span>
+              <span class="font-mono text-[10px] uppercase px-2 py-0.5 rounded border border-neon-cyan/35 bg-neon-cyan/10 text-neon-cyan shrink-0 whitespace-nowrap">Study &amp; Notes</span>
+            </div>
+            <p class="font-body text-xs text-ink-muted leading-relaxed">Source-grounded research notebooks, paper summaries, and structured AI/ML study briefs.</p>
+          </div>
+          <div class="glass-panel rounded-xl p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display font-bold text-[15px] text-ink-primary whitespace-nowrap">Perplexity AI</span>
+              <span class="font-mono text-[10px] uppercase px-2 py-0.5 rounded border border-neon-violet/45 bg-neon-violet/15 text-purple-300 shrink-0 whitespace-nowrap">Deep Research</span>
+            </div>
+            <p class="font-body text-xs text-ink-muted leading-relaxed">Cited literature discovery and rapid fact-checking for AI/ML and market briefs.</p>
+          </div>
+          <div class="glass-panel rounded-xl p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display font-bold text-[15px] text-ink-primary whitespace-nowrap">Julius AI</span>
+              <span class="font-mono text-[10px] uppercase px-2 py-0.5 rounded border border-neon-cyan/35 bg-neon-cyan/10 text-neon-cyan shrink-0 whitespace-nowrap">Data &amp; Charts</span>
+            </div>
+            <p class="font-body text-xs text-ink-muted leading-relaxed">AI-powered data analysis, visualization, and structured insights for technical reports.</p>
+          </div>
+          <div class="glass-panel rounded-xl p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display font-bold text-[15px] text-ink-primary whitespace-nowrap">Copy.ai</span>
+              <span class="font-mono text-[10px] uppercase px-2 py-0.5 rounded border border-neon-magenta/35 bg-neon-magenta/10 text-neon-magenta shrink-0 whitespace-nowrap">Content &amp; GTM</span>
+            </div>
+            <p class="font-body text-xs text-ink-muted leading-relaxed">Automated web copy, product messaging, and campaign workflows for freelance projects.</p>
+          </div>
+          <div class="glass-panel rounded-xl p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display font-bold text-[15px] text-ink-primary whitespace-nowrap">Gamma AI</span>
+              <span class="font-mono text-[10px] uppercase px-2 py-0.5 rounded border border-neon-cyan/35 bg-neon-cyan/10 text-neon-cyan shrink-0 whitespace-nowrap">Decks &amp; Docs</span>
+            </div>
+            <p class="font-body text-xs text-ink-muted leading-relaxed">Interactive pitch decks and clean presentations paired with Canva and Slides.</p>
+          </div>
+          <div class="glass-panel rounded-xl p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display font-bold text-[15px] text-ink-primary whitespace-nowrap">Cursor</span>
+              <span class="font-mono text-[10px] uppercase px-2 py-0.5 rounded border border-neon-cyan/35 bg-neon-cyan/10 text-neon-cyan shrink-0 whitespace-nowrap">AI Editor</span>
+            </div>
+            <p class="font-body text-xs text-ink-muted leading-relaxed">Agentic code editing, multi-file refactoring, and rapid full-stack prototyping.</p>
+          </div>
+          <div class="glass-panel rounded-xl p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display font-bold text-[15px] text-ink-primary whitespace-nowrap">Higgsfield</span>
+              <span class="font-mono text-[10px] uppercase px-2 py-0.5 rounded border border-neon-violet/45 bg-neon-violet/15 text-purple-300 shrink-0 whitespace-nowrap">AI Video</span>
+            </div>
+            <p class="font-body text-xs text-ink-muted leading-relaxed">Cinematic AI video generation, camera motion control, and visual storytelling edits.</p>
+          </div>
+          <div class="glass-panel rounded-xl p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display font-bold text-[15px] text-ink-primary whitespace-nowrap">Runway</span>
+              <span class="font-mono text-[10px] uppercase px-2 py-0.5 rounded border border-neon-magenta/35 bg-neon-magenta/10 text-neon-magenta shrink-0 whitespace-nowrap">Video Editing</span>
+            </div>
+            <p class="font-body text-xs text-ink-muted leading-relaxed">AI-assisted video editing, rotoscoping, scene cleanup, and motion synthesis.</p>
+          </div>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SLIDE 03: INTERACTIVE 3D PROJECTS SHOWCASE GALLERY
+         ========================================================= -->
+    <section id="zone-projects" class="deck-slide">
+      <div class="max-w-[1200px] mx-auto px-4 md:px-6 py-10 pb-24 min-h-full flex flex-col justify-center gap-8">
+      <div class="flex flex-col items-center text-center gap-6">
+        <h2 class="scramble-heading font-display text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-center">
+          <span class="hero-vibrant-text">Projects</span>
+        </h2>
+
+        <div class="flex flex-wrap items-center justify-center gap-2" role="tablist" aria-label="Filter projects by status">
+          <button type="button" data-proj-filter="all" aria-selected="true" class="proj-filter-btn hoverable px-3.5 py-1.5 rounded-full bg-neon-cyan text-void font-mono text-xs font-semibold cursor-pointer">All (5)</button>
+          <button type="button" data-proj-filter="completed" aria-selected="false" class="proj-filter-btn hoverable px-3.5 py-1.5 rounded-full border border-neon-cyan/30 bg-void-surface/80 text-ink-muted hover:text-neon-cyan font-mono text-xs cursor-pointer">Completed (1)</button>
+          <button type="button" data-proj-filter="concept" aria-selected="false" class="proj-filter-btn hoverable px-3.5 py-1.5 rounded-full border border-neon-cyan/30 bg-void-surface/80 text-ink-muted hover:text-neon-cyan font-mono text-xs cursor-pointer">Concepts (4)</button>
+        </div>
+      </div>
+
+      <!-- 3D Perspective Coverflow Showcase -->
+      <div class="glass-panel rounded-2xl p-5 md:p-6 flex flex-col gap-5">
+        <div class="flex items-center justify-end gap-4">
+          <div class="flex items-center gap-2">
+            <button id="gallery-prev" type="button" aria-label="Previous project" class="hoverable w-9 h-9 rounded-full border border-neon-cyan/35 bg-void-surface/80 flex items-center justify-center text-ink-primary hover:border-neon-cyan cursor-pointer">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_left</span>
+            </button>
+            <span id="gallery-counter" class="font-mono text-xs text-neon-cyan tabular-nums px-1">01 / 05</span>
+            <button id="gallery-next" type="button" aria-label="Next project" class="hoverable w-9 h-9 rounded-full border border-neon-cyan/35 bg-void-surface/80 flex items-center justify-center text-ink-primary hover:border-neon-cyan cursor-pointer">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_right</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="gallery-3d-stage" class="relative h-[300px] overflow-hidden flex items-center justify-center" style="perspective: 1200px;">
+          <!-- 3D Carousel Cards injected by JS -->
+        </div>
+
+        <!-- Active Project Interactive Spotlight Strip -->
+        <div class="pt-4 border-t border-neon-cyan/15 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="flex flex-col gap-1">
+            <span id="gallery-active-meta" class="font-mono text-xs text-neon-violet">Completed · Python &amp; GitHub</span>
+            <p id="gallery-active-summary" class="font-body text-sm text-ink-muted max-w-2xl"></p>
+          </div>
+          <button id="gallery-inspect-btn" type="button" class="hoverable shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full border border-neon-cyan/50 bg-neon-cyan/10 font-mono text-xs text-neon-cyan hover:bg-neon-cyan hover:text-void transition-colors cursor-pointer">
+            <span>Inspect Project</span>
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="projects-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <!-- Populated dynamically by JS from CONFIG.projects -->
+      </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SLIDE 04: CODE PLAYGROUND & LIVE SANDBOX TERMINAL
+         ========================================================= -->
+    <section id="zone-playground" class="deck-slide">
+      <div class="max-w-[1200px] mx-auto px-4 md:px-6 py-10 pb-24 min-h-full flex flex-col justify-center gap-8">
+      <div class="flex flex-col items-center text-center gap-6">
+        <h2 class="scramble-heading font-display text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-center">
+          <span class="hero-vibrant-text">Sandbox</span>
+        </h2>
+        <div class="flex flex-wrap items-center justify-center gap-2" role="tablist" aria-label="Sandbox presets">
+          <button type="button" data-preset="detective" aria-selected="true" class="sandbox-preset-btn hoverable px-3.5 py-1.5 rounded-full bg-neon-cyan text-void font-mono text-xs font-semibold cursor-pointer">Digital Detective</button>
+          <button type="button" data-preset="physics" aria-selected="false" class="sandbox-preset-btn hoverable px-3.5 py-1.5 rounded-full border border-neon-cyan/30 bg-void-surface/80 text-ink-muted hover:text-neon-cyan font-mono text-xs cursor-pointer">Proto Physics</button>
+          <button type="button" data-preset="analyzer" aria-selected="false" class="sandbox-preset-btn hoverable px-3.5 py-1.5 rounded-full border border-neon-cyan/30 bg-void-surface/80 text-ink-muted hover:text-neon-cyan font-mono text-xs cursor-pointer">Repo Analyzer</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <!-- Code Editor -->
+        <div class="lg:col-span-7 glass-panel rounded-2xl overflow-hidden flex flex-col">
+          <div class="px-5 py-3 bg-void-surface/90 border-b border-neon-cyan/20 flex items-center justify-between">
+            <span id="sandbox-filename" class="font-mono text-xs text-neon-cyan">mission_runner.js</span>
+            <div class="flex items-center gap-2">
+              <button id="sandbox-reset" type="button" class="hoverable px-3 py-1 rounded border border-neon-cyan/30 font-mono text-[11px] text-ink-muted hover:text-ink-primary cursor-pointer">Reset</button>
+              <button id="sandbox-run" type="button" class="hoverable inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-neon-cyan text-void font-mono text-xs font-bold hover:shadow-[0_0_16px_rgba(0,240,255,0.5)] cursor-pointer">
+                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">play_arrow</span>
+                <span>Run</span>
+              </button>
+            </div>
+          </div>
+          <label for="sandbox-code" class="sr-only">Interactive JavaScript Sandbox Editor</label>
+          <textarea id="sandbox-code" spellcheck="false" rows="10" class="w-full flex-1 bg-void/95 p-5 font-mono text-xs leading-relaxed text-ink-primary border-0 focus:ring-0 focus:outline-none resize-none"></textarea>
+        </div>
+
+        <!-- Live Terminal Output -->
+        <div class="lg:col-span-5 glass-panel rounded-2xl overflow-hidden flex flex-col">
+          <div class="px-5 py-3 bg-void-surface/90 border-b border-neon-violet/25 flex items-center justify-between">
+            <span class="font-mono text-xs text-neon-violet">stdout // live-sandbox</span>
+            <span id="sandbox-timing" class="font-mono text-[11px] text-status-done tabular-nums">0.4 ms</span>
+          </div>
+          <pre id="sandbox-output" aria-live="polite" class="flex-1 p-5 bg-void/95 font-mono text-xs leading-relaxed text-neon-cyan whitespace-pre-wrap overflow-x-auto"></pre>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SLIDE 05: PEER ENDORSEMENTS & COLLABORATION WALL
+         ========================================================= -->
+    <section id="zone-endorsements" class="deck-slide">
+      <div class="max-w-[1200px] mx-auto px-4 md:px-6 py-10 pb-24 min-h-full flex flex-col justify-center gap-8">
+      <div class="flex flex-col items-center text-center gap-3">
+        <h2 class="scramble-heading font-display text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-center">
+          <span class="hero-vibrant-text">Peer Endorsements</span>
+        </h2>
+        <p class="font-mono text-xs tracking-wider uppercase text-white/90">
+          Open Source · Client Notes
+        </p>
+      </div>
+
+      <!-- Polished 3-Card Testimonial Showcase -->
+      <div id="endorsements-list" class="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+        <article class="glass-panel rounded-2xl p-7 flex flex-col justify-between gap-6 relative overflow-hidden shadow-[0_0_40px_rgba(0,240,255,0.1)] !border-neon-cyan/35">
+          <div class="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-neon-cyan via-neon-violet to-transparent"></div>
+          <div class="flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display text-4xl leading-none text-neon-cyan/80 select-none">“</span>
+              <span class="px-2.5 py-0.5 rounded-full border border-neon-cyan/40 bg-neon-cyan/10 font-mono text-[10px] uppercase tracking-wider text-neon-cyan">Peer Slot · Open</span>
+            </div>
+            <p class="font-body text-sm md:text-[15px] text-white/95 leading-relaxed">
+              Reserved for B.Tech CSE (AI &amp; ML) classmates, study-group collaborators, and lab partners sharing notes on code and research.
+            </p>
+          </div>
+          <div class="pt-4 border-t border-neon-cyan/15 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-full bg-neon-cyan/15 border border-neon-cyan/50 flex items-center justify-center font-mono text-xs font-bold text-neon-cyan shadow-[0_0_14px_rgba(0,240,255,0.3)]">CS</div>
+            <div class="flex flex-col">
+              <span class="font-display text-sm font-bold text-ink-primary">CSE &amp; AI/ML Peer</span>
+              <span class="font-mono text-[11px] text-ink-muted">Awaiting first peer note</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="glass-panel rounded-2xl p-7 flex flex-col justify-between gap-6 relative overflow-hidden shadow-[0_0_40px_rgba(138,43,226,0.14)] !border-purple-400/40">
+          <div class="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-neon-violet via-neon-magenta to-transparent"></div>
+          <div class="flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display text-4xl leading-none text-purple-300/90 select-none">“</span>
+              <span class="px-2.5 py-0.5 rounded-full border border-purple-400/40 bg-neon-violet/15 font-mono text-[10px] uppercase tracking-wider text-purple-300">Client Slot · Open</span>
+            </div>
+            <p class="font-body text-sm md:text-[15px] text-white/95 leading-relaxed">
+              Reserved for early-stage founders and clients following delivery of responsive websites, technical reports, pitch decks, or CRM setups.
+            </p>
+          </div>
+          <div class="pt-4 border-t border-neon-cyan/15 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-full bg-neon-violet/20 border border-purple-400/50 flex items-center justify-center font-mono text-xs font-bold text-purple-300 shadow-[0_0_14px_rgba(138,43,226,0.35)]">FC</div>
+            <div class="flex flex-col">
+              <span class="font-display text-sm font-bold text-ink-primary">Freelance Client</span>
+              <span class="font-mono text-[11px] text-ink-muted">Ready for first engagement</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="glass-panel rounded-2xl p-7 flex flex-col justify-between gap-6 relative overflow-hidden shadow-[0_0_40px_rgba(255,46,147,0.12)] !border-pink-400/40">
+          <div class="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-neon-magenta via-neon-cyan to-transparent"></div>
+          <div class="flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-display text-4xl leading-none text-neon-magenta/85 select-none">“</span>
+              <span class="px-2.5 py-0.5 rounded-full border border-pink-400/40 bg-neon-magenta/10 font-mono text-[10px] uppercase tracking-wider text-pink-300">Open Source · Open</span>
+            </div>
+            <p class="font-body text-sm md:text-[15px] text-white/95 leading-relaxed">
+              Reserved for open-source maintainers, hackathon teammates, and engineering reviewers collaborating on repositories.
+            </p>
+          </div>
+          <div class="pt-4 border-t border-neon-cyan/15 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-full bg-neon-magenta/15 border border-pink-400/50 flex items-center justify-center font-mono text-xs font-bold text-pink-300 shadow-[0_0_14px_rgba(255,46,147,0.3)]">OS</div>
+            <div class="flex flex-col">
+              <span class="font-display text-sm font-bold text-ink-primary">GitHub Collaborator</span>
+              <span class="font-mono text-[11px] text-ink-muted">GSoC &amp; open-source prep</span>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- Sleek Endorsement Composer Bar -->
+      <form id="endorsement-form" class="glass-panel rounded-2xl p-6 md:p-7 flex flex-col lg:flex-row lg:items-end gap-4 shadow-[0_0_32px_rgba(138,43,226,0.14)] !border-neon-violet/35">
+        <div class="flex flex-col gap-1.5 lg:w-1/4">
+          <label for="endorse-author" class="font-mono text-[11px] uppercase tracking-wider text-neon-cyan">Your Name &amp; Role</label>
+          <input id="endorse-author" type="text" required placeholder="e.g. Aarav · CSE Peer" class="w-full rounded-xl bg-void/90 border border-neon-cyan/25 px-4 py-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted/60 focus:border-neon-cyan focus:outline-none focus:ring-1 focus:ring-neon-cyan">
+        </div>
+        <div class="flex flex-col gap-1.5 flex-1">
+          <label for="endorse-quote" class="font-mono text-[11px] uppercase tracking-wider text-neon-magenta">Endorsement Note</label>
+          <input id="endorse-quote" type="text" required placeholder="Share feedback on collaboration, research, or code..." class="w-full rounded-xl bg-void/90 border border-neon-cyan/25 px-4 py-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted/60 focus:border-neon-cyan focus:outline-none focus:ring-1 focus:ring-neon-cyan">
+        </div>
+        <button type="submit" class="magnetic-btn hoverable shrink-0 inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-neon-cyan via-neon-violet to-neon-magenta text-void font-mono text-xs font-bold hover:shadow-[0_0_24px_rgba(0,240,255,0.45)] transition-all cursor-pointer">
+          <span>Post Endorsement</span>
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">auto_awesome</span>
+        </button>
+      </form>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SLIDE 06: CONTACT ZONE & DIRECT CHANNELS
+         ========================================================= -->
+    <section id="zone-contact" class="deck-slide">
+      <div class="max-w-[1200px] mx-auto px-4 md:px-6 py-10 pb-24 min-h-full flex flex-col justify-center gap-10">
+      <div class="flex flex-col items-center text-center gap-3">
+        <h2 class="scramble-heading font-display text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-center">
+          <span class="hero-vibrant-text">Contact</span>
+        </h2>
+        <p class="font-mono text-xs tracking-wider uppercase text-ink-muted">
+          Direct Channels · Freelance &amp; Collaborations
+        </p>
+      </div>
+
+      <div class="max-w-2xl mx-auto w-full">
+        <div class="glass-panel rounded-2xl p-8 md:p-12 flex flex-col items-center justify-center text-center gap-6 relative overflow-hidden shadow-[0_0_40px_rgba(0,240,255,0.12)] !border-neon-cyan/35">
+          <div class="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-neon-cyan via-neon-violet to-neon-magenta"></div>
+
+          <p class="font-body text-sm md:text-base text-white/90 max-w-md leading-relaxed">
+            Reach out directly for responsive web development, AI/ML research, presentations, or startup collaborations.
+          </p>
+
+          <div class="flex flex-wrap items-center justify-center gap-4 pt-1">
+            <a href="mailto:sirasapallicharanteja6@gmail.com" class="magnetic-btn hoverable inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full border border-neon-cyan/60 bg-neon-cyan/15 font-mono text-sm font-semibold text-neon-cyan hover:bg-neon-cyan hover:text-void hover:shadow-[0_0_26px_rgba(0,240,255,0.6)] transition-all">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">mail</span>
+              <span>Email</span>
+            </a>
+            <a href="https://www.linkedin.com/in/charan-teja-sirasapalli-80694342a/" target="_blank" rel="noopener noreferrer" class="magnetic-btn hoverable inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full border border-neon-magenta/60 bg-neon-magenta/15 font-mono text-sm font-semibold text-ink-primary hover:bg-neon-magenta/30 hover:border-neon-magenta hover:shadow-[0_0_26px_rgba(255,46,147,0.5)] transition-all">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">open_in_new</span>
+              <span>LinkedIn</span>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <p class="text-center font-mono text-xs text-ink-muted pt-4">
+        © 2026 Charan Teja · B.Tech CSE (AI &amp; ML)
+      </p>
+      </div>
+    </section>
+    </div>
+  </main>
+
+  <!-- Floating Lateral Presentation Controls HUD -->
+  <nav id="deck-controls" aria-label="Presentation slide controls" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 glass-panel rounded-full px-3.5 py-2 flex items-center gap-3 shadow-[0_0_32px_rgba(0,240,255,0.2)] !border-neon-cyan/35">
+    <button id="deck-prev" type="button" aria-label="Previous slide" class="hoverable w-8 h-8 rounded-full border border-neon-cyan/30 bg-void-surface/80 flex items-center justify-center text-ink-primary hover:border-neon-cyan hover:text-neon-cyan transition-colors cursor-pointer">
+      <span class="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_left</span>
+    </button>
+
+    <div id="deck-dots" class="flex items-center gap-1.5 px-1" role="tablist" aria-label="Slide indicators">
+      <button type="button" data-slide-dot="0" aria-label="Slide 1: Portfolio" aria-selected="true" class="deck-dot hoverable h-2 w-6 rounded-full bg-neon-cyan shadow-[0_0_10px_#00F0FF] transition-all cursor-pointer"></button>
+      <button type="button" data-slide-dot="1" aria-label="Slide 2: Skills" aria-selected="false" class="deck-dot hoverable h-2 w-2 rounded-full bg-ink-muted/40 hover:bg-neon-cyan/70 transition-all cursor-pointer"></button>
+      <button type="button" data-slide-dot="2" aria-label="Slide 3: Projects" aria-selected="false" class="deck-dot hoverable h-2 w-2 rounded-full bg-ink-muted/40 hover:bg-neon-cyan/70 transition-all cursor-pointer"></button>
+      <button type="button" data-slide-dot="3" aria-label="Slide 4: Sandbox" aria-selected="false" class="deck-dot hoverable h-2 w-2 rounded-full bg-ink-muted/40 hover:bg-neon-cyan/70 transition-all cursor-pointer"></button>
+      <button type="button" data-slide-dot="4" aria-label="Slide 5: Endorsements" aria-selected="false" class="deck-dot hoverable h-2 w-2 rounded-full bg-ink-muted/40 hover:bg-neon-cyan/70 transition-all cursor-pointer"></button>
+      <button type="button" data-slide-dot="5" aria-label="Slide 6: Contact" aria-selected="false" class="deck-dot hoverable h-2 w-2 rounded-full bg-ink-muted/40 hover:bg-neon-cyan/70 transition-all cursor-pointer"></button>
+    </div>
+
+    <span id="deck-counter" class="hidden sm:inline-block font-mono text-[11px] text-ink-muted tabular-nums pr-1">01 / 06 · <span class="text-neon-cyan">Portfolio</span></span>
+
+    <button id="deck-next" type="button" aria-label="Next slide" class="hoverable w-8 h-8 rounded-full border border-neon-cyan/30 bg-void-surface/80 flex items-center justify-center text-ink-primary hover:border-neon-cyan hover:text-neon-cyan transition-colors cursor-pointer">
+      <span class="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_right</span>
+    </button>
+  </nav>
+
+  <!-- Project Detail Modal -->
+  <div id="project-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="hidden fixed inset-0 z-50 bg-void/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass-panel rounded-xl max-w-lg w-full p-6 flex flex-col gap-4 border-neon-cyan/40">
+      <div class="flex items-start justify-between gap-4">
+        <div class="flex flex-col gap-1">
+          <span id="modal-status" class="font-mono text-xs uppercase text-neon-cyan">Status</span>
+          <h3 id="modal-title" class="font-display text-2xl font-bold text-ink-primary">Project Title</h3>
+        </div>
+        <button id="modal-close" type="button" aria-label="Close project details" class="hoverable w-9 h-9 rounded-full border border-neon-cyan/30 flex items-center justify-center text-ink-primary hover:border-neon-magenta cursor-pointer">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <p id="modal-desc" class="font-body text-sm text-ink-muted leading-relaxed"></p>
+      <div id="modal-focus" class="font-mono text-xs text-neon-violet"></div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODULAR APPLICATION SCRIPT (CONFIG -> SCENE -> ANIMATIONS -> UI)
+       ========================================================= -->
+  <script>
+    // 1. CENTRAL CONFIG OBJECT (Customize colors, text, skills, projects, links here)
+    const CONFIG = {
+      profile: {
+        name: "Charan Teja",
+        role: "First-Year B.Tech CSE (AI & ML) Student | Developer | Researcher | Freelancer",
+        tagline: "Building digital systems that feel alive.",
+        summary: "I'm Charan Teja, a CSE student specializing in AI and ML. I build responsive websites, explore artificial intelligence, conduct technical research, craft presentations, edit videos, and develop practical digital solutions."
+      },
+      colors: {
+        bg: 0x05050A,
+        cyan: 0x00F0FF,
+        violet: 0x8A2BE2,
+        magenta: 0xFF2E93
+      },
+      skills: [
+        { name: "Python", category: "Programming", desc: "Applied in Digital Detective (Missions 00–08) and GitHub Repository Analyzer concept." },
+        { name: "React & TypeScript", category: "Web Development", desc: "Used with Tailwind CSS for responsive freelance sites, Stressora, and Proto Physics." },
+        { name: "Tailwind CSS", category: "Web Development", desc: "Utility-first styling for clean, accessible interfaces." },
+        { name: "Git & GitHub", category: "Developer Tools", desc: "Version control, Linux/Bash CLI workflows, and open-source preparation." },
+        { name: "Julius AI", category: "Freelance AI", desc: "AI-powered data analysis, visualization, and structured insights for technical reports." },
+        { name: "Copy.ai", category: "Freelance AI", desc: "Automated web copy, product messaging, and campaign workflows for freelance clients." },
+        { name: "Perplexity AI", category: "Freelance AI", desc: "Cited literature discovery and rapid fact-checking for AI/ML and market briefs." },
+        { name: "Gamma AI", category: "Freelance AI", desc: "Interactive pitch decks and clean client presentations paired with Canva and Slides." },
+        { name: "Google AI Studio", category: "AI Tools", desc: "Rapid LLM prototyping paired with NotebookLM for technical research." },
+        { name: "NotebookLM", category: "AI Tools", desc: "Synthesizing research papers on Neural Networks, Deep Learning, and Transformers." },
+        { name: "Stitch & Canva", category: "Design Tools", desc: "UI concepts, Google Slides presentations, and Clipchamp video editing." },
+        { name: "HubSpot & Zoho", category: "CRM Platforms", desc: "Lead organization and AI-assisted business workflow exploration." }
+      ],
+      projects: [
+        {
+          title: "PROTO PHYSICS",
+          status: "Concept / In Development",
+          isCompleted: false,
+          summary: "Interactive physics and mechanical engineering learning platform concept with 3D mechanism visualizations, engineering calculations, construction guides, and quizzes.",
+          focus: "Research · EdTech · 3D Frontend",
+          accent: "violet"
+        },
+        {
+          title: "STRESSORA",
+          status: "Concept",
+          isCompleted: false,
+          summary: "Gen Z-focused stress-management platform concept featuring interactive activities, AI-powered features, and a calm modern user interface.",
+          focus: "Product Research · UI/UX · Web Dev",
+          accent: "magenta"
+        },
+        {
+          title: "GITHUB REPOSITORY ANALYZER",
+          status: "Concept",
+          isCompleted: false,
+          summary: "Proposed developer tool for exploring GitHub repositories, programming languages, repository structures, and project activity.",
+          focus: "Python · GitHub Integration · DevTools",
+          accent: "cyan"
+        },
+        {
+          title: "AI-POWERED CRM",
+          status: "Concept",
+          isCompleted: false,
+          summary: "AI-assisted CRM application concept for organizing leads, customer information, and automated business workflows.",
+          focus: "CRM · AI Applications · Automation",
+          accent: "violet"
+        },
+        {
+          title: "DIGITAL DETECTIVE",
+          status: "Completed",
+          isCompleted: true,
+          summary: "Independent programming assignment with Missions 00–08 completed, covering Python fundamentals, CLI operations, Git, and GitHub.",
+          focus: "Python · Command Line · Git & GitHub",
+          accent: "cyan"
+        }
+      ],
+      contact: [
+        { label: "Email Me", href: "mailto:sirasapallicharanteja6@gmail.com", icon: "mail" },
+        { label: "GitHub", href: "https://github.com", icon: "code" },
+        { label: "LinkedIn", href: "https://www.linkedin.com/in/charan-teja-sirasapalli-80694342a/", icon: "person" }
+      ]
+    };
+
+    // 2. PERFORMANCE & ACCESSIBILITY DETECTION
+    const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isLowPowerDevice = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) || window.innerWidth < 768;
+
+    // 3. UI POPULATION FROM CONFIG
+    function initUI() {
+      // Populate Interactive Skills 3D Sphere
+      const skillsStage = document.getElementById('skills-3d-stage');
+      const skillsPills = document.getElementById('skills-pill-list');
+      const skillCatEl = document.getElementById('skill-detail-category');
+      const skillIdxEl = document.getElementById('skill-detail-index');
+      const skillNameEl = document.getElementById('skill-detail-name');
+      const skillDescEl = document.getElementById('skill-detail-desc');
+      const orbitToggleBtn = document.getElementById('skills-orbit-toggle');
+      const orbitLabelEl = document.getElementById('skills-orbit-label');
+
+      if (skillsStage && CONFIG.skills && CONFIG.skills.length) {
+        let activeSkillIdx = 0;
+        let autoOrbit = !prefersReducedMotion;
+        let rotX = 0.28;
+        let rotY = 0.42;
+        let velX = 0;
+        let velY = 0.0045;
+        let isDragging = false;
+        let lastX = 0;
+        let lastY = 0;
+
+        const radius = 126;
+        const total = CONFIG.skills.length;
+        const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+        const nodes = [];
+        const pillButtons = [];
+
+        function selectSkill(idx) {
+          activeSkillIdx = idx;
+          const s = CONFIG.skills[idx];
+          if (skillCatEl) skillCatEl.textContent = s.category;
+          if (skillIdxEl) skillIdxEl.textContent = `${String(idx + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
+          if (skillNameEl) skillNameEl.textContent = s.name;
+          if (skillDescEl) skillDescEl.textContent = s.desc;
+
+          pillButtons.forEach((btn, i) => {
+            const act = i === idx;
+            btn.className = act
+              ? 'hoverable px-3 py-1.5 rounded-full bg-neon-cyan text-void font-mono text-xs font-semibold cursor-pointer transition-colors'
+              : 'hoverable px-3 py-1.5 rounded-full border border-neon-cyan/25 bg-void-surface/80 text-ink-muted hover:text-neon-cyan hover:border-neon-cyan/50 font-mono text-xs cursor-pointer transition-colors';
+          });
+          nodes.forEach((n, i) => {
+            const act = i === idx;
+            n.el.style.borderColor = act ? '#00F0FF' : 'rgba(138, 43, 226, 0.35)';
+            n.el.style.backgroundColor = act ? 'rgba(0, 240, 255, 0.18)' : 'rgba(13, 15, 28, 0.85)';
+            n.el.style.color = act ? '#00F0FF' : '#F4F7FF';
+            n.el.style.boxShadow = act ? '0 0 22px rgba(0, 240, 255, 0.45)' : '0 0 12px rgba(138, 43, 226, 0.15)';
+          });
+        }
+
+        CONFIG.skills.forEach((skill, i) => {
+          const y = 1 - (i / (total - 1 || 1)) * 2;
+          const rAtY = Math.sqrt(Math.max(0, 1 - y * y));
+          const theta = goldenAngle * i;
+          const ox = Math.cos(theta) * rAtY * radius;
+          const oy = y * radius;
+          const oz = Math.sin(theta) * rAtY * radius;
+
+          const nodeBtn = document.createElement('button');
+          nodeBtn.type = 'button';
+          nodeBtn.className = 'hoverable absolute px-3 py-1.5 rounded-full border font-mono text-xs font-medium whitespace-nowrap cursor-pointer transition-colors';
+          nodeBtn.textContent = skill.name;
+          nodeBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            selectSkill(i);
+          });
+          skillsStage.appendChild(nodeBtn);
+          nodes.push({ el: nodeBtn, ox, oy, oz });
+
+          if (skillsPills) {
+            const pill = document.createElement('button');
+            pill.type = 'button';
+            pill.textContent = skill.name;
+            pill.addEventListener('click', () => selectSkill(i));
+            skillsPills.appendChild(pill);
+            pillButtons.push(pill);
+          }
+        });
+
+        selectSkill(0);
+
+        skillsStage.addEventListener('pointerdown', e => {
+          isDragging = true;
+          lastX = e.clientX;
+          lastY = e.clientY;
+        });
+        window.addEventListener('pointermove', e => {
+          if (!isDragging) return;
+          const dx = e.clientX - lastX;
+          const dy = e.clientY - lastY;
+          rotY += dx * 0.007;
+          rotX -= dy * 0.007;
+          lastX = e.clientX;
+          lastY = e.clientY;
+        });
+        window.addEventListener('pointerup', () => { isDragging = false; });
+
+        if (orbitToggleBtn) {
+          orbitToggleBtn.addEventListener('click', () => {
+            autoOrbit = !autoOrbit;
+            orbitToggleBtn.setAttribute('aria-pressed', autoOrbit ? 'true' : 'false');
+            if (orbitLabelEl) orbitLabelEl.textContent = autoOrbit ? 'Auto-Orbit: On' : 'Auto-Orbit: Off';
+          });
+        }
+
+        function renderSphere() {
+          if (autoOrbit && !isDragging) {
+            rotY += velY;
+            rotX += velX;
+          }
+          const sinX = Math.sin(rotX), cosX = Math.cos(rotX);
+          const sinY = Math.sin(rotY), cosY = Math.cos(rotY);
+
+          nodes.forEach(n => {
+            const x1 = n.ox * cosY - n.oz * sinY;
+            const z1 = n.oz * cosY + n.ox * sinY;
+            const y2 = n.oy * cosX - z1 * sinX;
+            const z2 = z1 * cosX + n.oy * sinX;
+
+            const fov = 360;
+            const scale = fov / (fov - z2);
+            const alpha = Math.max(0.32, Math.min(1, (z2 + radius) / (2 * radius) * 0.72 + 0.32));
+
+            n.el.style.transform = `translate3d(${x1.toFixed(1)}px, ${y2.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+            n.el.style.opacity = alpha.toFixed(2);
+            n.el.style.zIndex = Math.round(z2 + radius + 10);
+          });
+
+          if (!prefersReducedMotion) requestAnimationFrame(renderSphere);
+        }
+        renderSphere();
+      }
+
+      // Populate Interactive 3D Projects Showcase Gallery + Tilting Grid
+      const projectsGrid = document.getElementById('projects-grid');
+      const galleryStage = document.getElementById('gallery-3d-stage');
+      const galleryCounter = document.getElementById('gallery-counter');
+      const galleryPrev = document.getElementById('gallery-prev');
+      const galleryNext = document.getElementById('gallery-next');
+      const galleryMeta = document.getElementById('gallery-active-meta');
+      const gallerySummary = document.getElementById('gallery-active-summary');
+      const galleryInspect = document.getElementById('gallery-inspect-btn');
+      const filterBtns = document.querySelectorAll('.proj-filter-btn');
+
+      const modal = document.getElementById('project-modal');
+      const modalTitle = document.getElementById('modal-title');
+      const modalStatus = document.getElementById('modal-status');
+      const modalDesc = document.getElementById('modal-desc');
+      const modalFocus = document.getElementById('modal-focus');
+      const modalClose = document.getElementById('modal-close');
+
+      function openProjectModal(proj) {
+        if (!modal || !proj) return;
+        modalTitle.textContent = proj.title;
+        modalStatus.textContent = proj.status;
+        modalDesc.textContent = proj.summary;
+        modalFocus.textContent = 'Focus: ' + proj.focus;
+        modal.classList.remove('hidden');
+      }
+
+      let activeFilter = 'all';
+      let galleryIndex = 0;
+
+      function getFilteredProjects() {
+        if (activeFilter === 'completed') return CONFIG.projects.filter(p => p.isCompleted);
+        if (activeFilter === 'concept') return CONFIG.projects.filter(p => !p.isCompleted);
+        return CONFIG.projects;
+      }
+
+      function renderProjectsGallery() {
+        const list = getFilteredProjects();
+        if (galleryIndex >= list.length) galleryIndex = 0;
+
+        if (galleryStage && list.length > 0) {
+          galleryStage.innerHTML = '';
+          list.forEach((proj, idx) => {
+            const offset = idx - galleryIndex;
+            const absOff = Math.abs(offset);
+            const isCenter = offset === 0;
+            const tx = offset * 240;
+            const tz = -absOff * 130;
+            const ry = offset * -22;
+            const scale = isCenter ? 1 : Math.max(0.72, 1 - absOff * 0.14);
+            const opacity = absOff > 2 ? 0 : (isCenter ? 1 : 0.62);
+
+            const slide = document.createElement('div');
+            slide.setAttribute('role', 'button');
+            slide.tabIndex = isCenter ? 0 : -1;
+            slide.className = 'hoverable absolute w-[280px] sm:w-[320px] rounded-xl p-5 glass-panel flex flex-col justify-between gap-3 cursor-pointer transition-all duration-300';
+            slide.style.transform = `translate3d(${tx}px, 0, ${tz}px) rotateY(${ry}deg) scale(${scale})`;
+            slide.style.opacity = opacity;
+            slide.style.zIndex = 20 - absOff;
+            slide.style.borderColor = isCenter ? '#00F0FF' : 'rgba(138, 43, 226, 0.25)';
+
+            const badgeLabel = 'FEATURED WORK';
+            const badgeClass = 'border-neon-cyan/45 bg-gradient-to-r from-neon-cyan/15 via-neon-violet/15 to-neon-magenta/15 text-neon-cyan shadow-[0_0_12px_rgba(0,240,255,0.2)]';
+            const titleColorClass = 'text-neon-cyan drop-shadow-[0_0_12px_rgba(0,240,255,0.45)]';
+
+            slide.innerHTML = `
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-semibold uppercase tracking-wider ${badgeClass}">${badgeLabel}</span>
+                <span class="font-mono text-[11px] text-neon-magenta">0${idx + 1}</span>
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <h3 class="font-display text-lg font-bold ${titleColorClass}">${proj.title}</h3>
+                <p class="font-body text-xs text-white line-clamp-3">${proj.summary}</p>
+              </div>
+              <div class="pt-2 border-t border-neon-cyan/15 font-mono text-[11px] text-neon-cyan">${proj.focus}</div>
+            `;
+
+            slide.addEventListener('click', () => {
+              if (isCenter) { openProjectModal(proj); }
+              else { galleryIndex = idx; renderProjectsGallery(); }
+            });
+            galleryStage.appendChild(slide);
+          });
+
+          const activeProj = list[galleryIndex];
+          if (galleryCounter) galleryCounter.textContent = `0${galleryIndex + 1} / 0${list.length}`;
+          if (galleryMeta) galleryMeta.textContent = `${activeProj.status} · ${activeProj.focus}`;
+          if (gallerySummary) gallerySummary.textContent = activeProj.summary;
+          if (galleryInspect) galleryInspect.onclick = () => openProjectModal(activeProj);
+        }
+
+        if (projectsGrid) {
+          projectsGrid.innerHTML = '';
+          list.forEach(proj => {
+            const card = document.createElement('article');
+            card.tabIndex = 0;
+            card.setAttribute('role', 'button');
+            card.className = 'hoverable glass-panel rounded-xl p-6 flex flex-col justify-between gap-5 cursor-pointer transition-transform duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan';
+            const badgeLabel = 'FEATURED WORK';
+            const badgeClass = 'border-neon-cyan/45 bg-gradient-to-r from-neon-cyan/15 via-neon-violet/15 to-neon-magenta/15 text-neon-cyan shadow-[0_0_12px_rgba(0,240,255,0.2)]';
+            const titleColorClass = 'text-neon-cyan drop-shadow-[0_0_12px_rgba(0,240,255,0.45)]';
+
+            card.innerHTML = `
+              <div class="flex flex-col gap-3">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="px-3 py-0.5 rounded-full border font-mono text-[10px] font-semibold uppercase tracking-wider ${badgeClass}">${badgeLabel}</span>
+                  <span class="material-symbols-outlined text-[18px] text-neon-cyan" aria-hidden="true">open_in_new</span>
+                </div>
+                <h3 class="font-display text-xl font-bold ${titleColorClass}">${proj.title}</h3>
+                <p class="font-body text-sm text-white leading-relaxed">${proj.summary}</p>
+              </div>
+            `;
+
+            if (!prefersReducedMotion && !isLowPowerDevice) {
+              card.addEventListener('mousemove', e => {
+                const r = card.getBoundingClientRect();
+                const rx = ((e.clientY - r.top) / r.height - 0.5) * -10;
+                const ry = ((e.clientX - r.left) / r.width - 0.5) * 10;
+                card.style.transform = `perspective(700px) rotateX(${rx}deg) rotateY(${ry}deg) translateY(-4px)`;
+              });
+              card.addEventListener('mouseleave', () => {
+                card.style.transform = 'perspective(700px) rotateX(0deg) rotateY(0deg) translateY(0px)';
+              });
+            }
+
+            card.addEventListener('click', () => openProjectModal(proj));
+            card.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProjectModal(proj); } });
+            projectsGrid.appendChild(card);
+          });
+        }
+      }
+
+      if (galleryPrev) {
+        galleryPrev.addEventListener('click', () => {
+          const list = getFilteredProjects();
+          galleryIndex = (galleryIndex - 1 + list.length) % list.length;
+          renderProjectsGallery();
+        });
+      }
+      if (galleryNext) {
+        galleryNext.addEventListener('click', () => {
+          const list = getFilteredProjects();
+          galleryIndex = (galleryIndex + 1) % list.length;
+          renderProjectsGallery();
+        });
+      }
+
+      filterBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeFilter = btn.getAttribute('data-proj-filter');
+          galleryIndex = 0;
+          filterBtns.forEach(b => {
+            const isActive = b === btn;
+            b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            b.className = isActive
+              ? 'proj-filter-btn hoverable px-3.5 py-1.5 rounded-full bg-neon-cyan text-void font-mono text-xs font-semibold cursor-pointer'
+              : 'proj-filter-btn hoverable px-3.5 py-1.5 rounded-full border border-neon-cyan/30 bg-void-surface/80 text-ink-muted hover:text-neon-cyan font-mono text-xs cursor-pointer';
+          });
+          renderProjectsGallery();
+        });
+      });
+
+      renderProjectsGallery();
+
+      if (modal && modalClose) {
+        modalClose.addEventListener('click', () => modal.classList.add('hidden'));
+        modal.addEventListener('click', e => { if (e.target === modal) modal.classList.add('hidden'); });
+      }
+
+      // Populate Contact Links & Immersive Message Terminal
+      const contactLinks = document.getElementById('contact-links');
+      if (contactLinks) {
+        CONFIG.contact.forEach(item => {
+          const a = document.createElement('a');
+          a.href = item.href;
+          if (item.href.startsWith('http')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+          a.className = 'magnetic-btn hoverable inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-neon-cyan/40 bg-void-surface/80 font-mono text-xs text-ink-primary hover:border-neon-cyan hover:text-neon-cyan transition-colors';
+          a.innerHTML = `<span class="material-symbols-outlined text-[16px]" aria-hidden="true">${item.icon}</span><span>${item.label}</span>`;
+          contactLinks.appendChild(a);
+        });
+      }
+
+      const termForm = document.getElementById('terminal-form');
+      const termStatus = document.getElementById('terminal-status');
+
+      if (termForm) {
+        termForm.addEventListener('submit', e => {
+          e.preventDefault();
+          const email = (document.getElementById('term-email').value || '').trim();
+          if (termStatus) {
+            termStatus.textContent = `Message queued for ${email}`;
+            termStatus.className = 'font-mono text-xs text-neon-cyan';
+          }
+          termForm.reset();
+        });
+      }
+
+      // Code Playground & Live Sandbox Terminal
+      const sandboxPresets = {
+        detective: {
+          file: 'digital_detective_missions.js',
+          code: `// Digital Detective (Completed: Missions 00–08)\nconst missions = Array.from({ length: 9 }, (_, i) => \`Mission 0\${i}\`);\nconsole.log("Initializing Digital Detective CLI...");\nconsole.log("Completed:", missions.join(" -> "));\nconsole.log("Stack: Python | Bash | Git | GitHub");`
+        },
+        physics: {
+          file: 'proto_physics_kinematics.js',
+          code: `// Proto Physics Concept — Projectile Range Calculator\nconst v0 = 24; // m/s\nconst angleDeg = 45;\nconst g = 9.81;\nconst range = (v0 * v0 * Math.sin((2 * angleDeg * Math.PI) / 180)) / g;\nconsole.log("Launch Velocity:", v0, "m/s at", angleDeg + "deg");\nconsole.log("Computed Range:", range.toFixed(2), "meters");`
+        },
+        analyzer: {
+          file: 'github_repo_analyzer.js',
+          code: `// GitHub Repository Analyzer Concept\nconst repo = { name: "charan-ai-lab", Python: 64, TypeScript: 28, CSS: 8 };\nconsole.log("Inspecting repository:", repo.name);\nconsole.log("Language Mix -> Python:", repo.Python + "% | TS:", repo.TypeScript + "%");`
+        }
+      };
+
+      const sandboxCode = document.getElementById('sandbox-code');
+      const sandboxOut = document.getElementById('sandbox-output');
+      const sandboxFile = document.getElementById('sandbox-filename');
+      const sandboxTiming = document.getElementById('sandbox-timing');
+      const sandboxRun = document.getElementById('sandbox-run');
+      const sandboxReset = document.getElementById('sandbox-reset');
+      const presetBtns = document.querySelectorAll('.sandbox-preset-btn');
+      let currentPreset = 'detective';
+
+      function runSandbox() {
+        if (!sandboxCode || !sandboxOut) return;
+        const logs = [];
+        const t0 = performance.now();
+        try {
+          const fn = new Function('console', sandboxCode.value);
+          fn({ log: (...args) => logs.push(args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ')) });
+          sandboxOut.textContent = logs.length ? logs.join('\n') : '[No stdout output]';
+          sandboxOut.className = 'flex-1 p-5 bg-void/95 font-mono text-xs leading-relaxed text-neon-cyan whitespace-pre-wrap overflow-x-auto';
+        } catch (err) {
+          sandboxOut.textContent = '[Runtime Error] ' + err.message;
+          sandboxOut.className = 'flex-1 p-5 bg-void/95 font-mono text-xs leading-relaxed text-neon-magenta whitespace-pre-wrap overflow-x-auto';
+        }
+        if (sandboxTiming) sandboxTiming.textContent = (performance.now() - t0).toFixed(2) + ' ms';
+      }
+
+      function loadPreset(key) {
+        currentPreset = key;
+        if (sandboxFile) sandboxFile.textContent = sandboxPresets[key].file;
+        if (sandboxCode) sandboxCode.value = sandboxPresets[key].code;
+        runSandbox();
+      }
+
+      presetBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const key = btn.getAttribute('data-preset');
+          presetBtns.forEach(b => {
+            const act = b === btn;
+            b.setAttribute('aria-selected', act ? 'true' : 'false');
+            b.className = act
+              ? 'sandbox-preset-btn hoverable px-3.5 py-1.5 rounded-full bg-neon-cyan text-void font-mono text-xs font-semibold cursor-pointer'
+              : 'sandbox-preset-btn hoverable px-3.5 py-1.5 rounded-full border border-neon-cyan/30 bg-void-surface/80 text-ink-muted hover:text-neon-cyan font-mono text-xs cursor-pointer';
+          });
+          loadPreset(key);
+        });
+      });
+
+      if (sandboxRun) sandboxRun.addEventListener('click', runSandbox);
+      if (sandboxReset) sandboxReset.addEventListener('click', () => loadPreset(currentPreset));
+      if (sandboxCode) loadPreset('detective');
+
+      // Peer Endorsements Live Wall
+      const endorseForm = document.getElementById('endorsement-form');
+      const endorseList = document.getElementById('endorsements-list');
+      if (endorseForm && endorseList) {
+        endorseForm.addEventListener('submit', e => {
+          e.preventDefault();
+          const author = (document.getElementById('endorse-author').value || '').trim();
+          const quote = (document.getElementById('endorse-quote').value || '').trim();
+          if (!author || !quote) return;
+          const safeAuthor = author.replace(/</g, '&lt;');
+          const safeQuote = quote.replace(/</g, '&lt;');
+          const initials = safeAuthor.split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || 'PE';
+          const card = document.createElement('article');
+          card.className = 'glass-panel rounded-2xl p-7 flex flex-col justify-between gap-6 relative overflow-hidden shadow-[0_0_40px_rgba(0,240,255,0.14)] !border-neon-cyan/45';
+          card.innerHTML = `
+            <div class="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-neon-cyan via-neon-violet to-neon-magenta"></div>
+            <div class="flex flex-col gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-display text-4xl leading-none text-neon-cyan/85 select-none">“</span>
+                <span class="px-2.5 py-0.5 rounded-full border border-status-done/50 bg-status-done/15 font-mono text-[10px] uppercase tracking-wider text-status-done">Posted Live</span>
+              </div>
+              <p class="font-body text-sm md:text-[15px] text-white/95 leading-relaxed">${safeQuote}</p>
+            </div>
+            <div class="pt-4 border-t border-neon-cyan/15 flex items-center gap-3">
+              <div class="w-9 h-9 rounded-full bg-neon-cyan/15 border border-neon-cyan/50 flex items-center justify-center font-mono text-xs font-bold text-neon-cyan shadow-[0_0_14px_rgba(0,240,255,0.3)]">${initials}</div>
+              <div class="flex flex-col">
+                <span class="font-display text-sm font-bold text-ink-primary">${safeAuthor}</span>
+                <span class="font-mono text-[11px] text-ink-muted">Verified Wall Note</span>
+              </div>
+            </div>
+          `;
+          endorseList.prepend(card);
+          endorseForm.reset();
+        });
+      }
+    }
+
+    // 4. THREE.JS 3D VIRTUAL WORLD SCENE
+    function initThreeWorld() {
+      if (typeof THREE === 'undefined') return;
+      const canvas = document.getElementById('webgl-world');
+      if (!canvas) return;
+
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: !isLowPowerDevice, alpha: true });
+      } catch (e) {
+        return; // Graceful fallback if WebGL is unavailable
+      }
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(CONFIG.colors.bg, 0.035);
+
+      const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 120);
+      camera.position.set(0, 0, 10);
+
+      // Hero Interactive 3D Object (Glowing Core + Wireframe Icosahedron + Orbital Rings)
+      const heroGroup = new THREE.Group();
+      const coreGeo = new THREE.IcosahedronGeometry(2.1, 1);
+      const coreMat = new THREE.MeshBasicMaterial({ color: CONFIG.colors.cyan, wireframe: true, transparent: true, opacity: 0.45 });
+      const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+      heroGroup.add(coreMesh);
+
+      const innerGeo = new THREE.OctahedronGeometry(1.1, 0);
+      const innerMat = new THREE.MeshBasicMaterial({ color: CONFIG.colors.magenta, wireframe: true, transparent: true, opacity: 0.7 });
+      const innerMesh = new THREE.Mesh(innerGeo, innerMat);
+      heroGroup.add(innerMesh);
+
+      const ringGeo = new THREE.TorusGeometry(3.2, 0.025, 8, 64);
+      const ringMat = new THREE.MeshBasicMaterial({ color: CONFIG.colors.violet, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.rotation.x = Math.PI / 3;
+      heroGroup.add(ringMesh);
+
+      heroGroup.position.set(3.2, 0, 0);
+      scene.add(heroGroup);
+
+      // Particle Field (Adaptive count for weak devices)
+      const particleCount = isLowPowerDevice ? 600 : 1800;
+      const positions = new Float32Array(particleCount * 3);
+      const colors = new Float32Array(particleCount * 3);
+      const c1 = new THREE.Color(CONFIG.colors.cyan);
+      const c2 = new THREE.Color(CONFIG.colors.violet);
+      const c3 = new THREE.Color(CONFIG.colors.magenta);
+
+      for (let i = 0; i < particleCount; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * 44;
+        positions[i * 3 + 1] = (Math.random() - 0.5) * 32;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 50 - 10;
+        const pick = i % 3 === 0 ? c1 : (i % 3 === 1 ? c2 : c3);
+        colors[i * 3] = pick.r;
+        colors[i * 3 + 1] = pick.g;
+        colors[i * 3 + 2] = pick.b;
+      }
+
+      const pGeo = new THREE.BufferGeometry();
+      pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      pGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const pMat = new THREE.PointsMaterial({ size: 0.09, vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending });
+      const particles = new THREE.Points(pGeo, pMat);
+      scene.add(particles);
+
+      // Mouse Parallax + Scroll-Driven Camera
+      let mouseX = 0, mouseY = 0;
+      window.addEventListener('mousemove', e => {
+        mouseX = (e.clientX / window.innerWidth - 0.5) * 2;
+        mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
+      });
+
+      if (typeof gsap !== 'undefined' && typeof ScrollTrigger !== 'undefined' && !prefersReducedMotion) {
+        gsap.registerPlugin(ScrollTrigger);
+        gsap.to(camera.position, {
+          z: -14,
+          y: -1.5,
+          ease: 'none',
+          scrollTrigger: { trigger: 'main', start: 'top top', end: 'bottom bottom', scrub: 1 }
+        });
+      }
+
+      // Optional WebXR Check
+      const vrBtn = document.getElementById('vr-btn');
+      if (navigator.xr && vrBtn) {
+        navigator.xr.isSessionSupported('immersive-vr').then(supported => {
+          if (supported) {
+            vrBtn.classList.remove('hidden');
+            vrBtn.classList.add('inline-flex');
+            vrBtn.addEventListener('click', () => { renderer.xr.enabled = true; });
+          }
+        }).catch(() => {});
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      function renderLoop() {
+        if (!prefersReducedMotion) {
+          coreMesh.rotation.y += 0.004;
+          coreMesh.rotation.x += 0.002;
+          innerMesh.rotation.y -= 0.007;
+          ringMesh.rotation.z += 0.005;
+          particles.rotation.y += 0.0006;
+
+          heroGroup.position.x += (3.2 + mouseX * 0.6 - heroGroup.position.x) * 0.05;
+          heroGroup.position.y += (-mouseY * 0.5 - heroGroup.position.y) * 0.05;
+        }
+        renderer.render(scene, camera);
+        requestAnimationFrame(renderLoop);
+      }
+      renderLoop();
+    }
+
+    // 5. CURSOR, MAGNETIC BUTTONS, AMBIENT AUDIO & LOADER
+    function initEffects() {
+      // Custom Cursor
+      const cursor = document.getElementById('custom-cursor');
+      if (cursor && !prefersReducedMotion) {
+        window.addEventListener('mousemove', e => {
+          cursor.style.left = e.clientX + 'px';
+          cursor.style.top = e.clientY + 'px';
+        });
+        document.addEventListener('mouseover', e => {
+          if (e.target.closest('.hoverable')) cursor.classList.add('is-hover');
+        });
+        document.addEventListener('mouseout', e => {
+          if (e.target.closest('.hoverable')) cursor.classList.remove('is-hover');
+        });
+      }
+
+      // Ambient Web Audio Drone Toggle (off by default)
+      const audioBtn = document.getElementById('audio-toggle');
+      const audioIcon = document.getElementById('audio-icon');
+      const audioLabel = document.getElementById('audio-label');
+      let audioCtx = null, osc = null, gain = null, isPlaying = false;
+
+      if (audioBtn) {
+        audioBtn.addEventListener('click', () => {
+          if (!isPlaying) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            audioCtx = audioCtx || new AC();
+            osc = audioCtx.createOscillator();
+            gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = 110;
+            gain.gain.value = 0.025;
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            isPlaying = true;
+            audioBtn.setAttribute('aria-pressed', 'true');
+            audioIcon.textContent = 'volume_up';
+            audioLabel.textContent = 'Audio: On';
+          } else {
+            if (osc) osc.stop();
+            isPlaying = false;
+            audioBtn.setAttribute('aria-pressed', 'false');
+            audioIcon.textContent = 'volume_off';
+            audioLabel.textContent = 'Audio: Off';
+          }
+        });
+      }
+
+      // Lenis Smooth Scroll
+      if (typeof Lenis !== 'undefined' && !prefersReducedMotion) {
+        const lenis = new Lenis({ duration: 1.1 });
+        function raf(time) { lenis.raf(time); requestAnimationFrame(raf); }
+        requestAnimationFrame(raf);
+      }
+
+      // Fast Loading Screen Counter & Reveal
+      const loader = document.getElementById('loader-screen');
+      const bar = document.getElementById('loader-bar');
+      const pct = document.getElementById('loader-percent');
+      let progress = 0;
+      const timer = setInterval(() => {
+        progress = Math.min(100, progress + 25);
+        if (bar) bar.style.width = progress + '%';
+        if (pct) pct.textContent = progress + '%';
+        if (progress >= 100) {
+          clearInterval(timer);
+          if (loader) {
+            loader.style.opacity = '0';
+            setTimeout(() => { loader.style.display = 'none'; }, 250);
+          }
+        }
+      }, 60);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      initUI();
+      initThreeWorld();
+      initEffects();
+    });
+  </script>
+</body>
+</html>
