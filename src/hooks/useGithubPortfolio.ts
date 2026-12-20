@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GithubPortfolioResponse } from '../types/github';
 
 const STORAGE_CACHE_KEY = 'charan-portfolio-github-cache-v1';
-const CLIENT_POLL_INTERVAL_MS = 60 * 1000; // 60 seconds (server uses zero-cost GitHub ETag checks)
+const CLIENT_POLL_INTERVAL_MS = 30 * 1000; // 30 seconds (server uses micro-cache + zero-cost GitHub ETag checks)
 
 function readLocalCache(): GithubPortfolioResponse | null {
   try {
@@ -52,12 +52,18 @@ export function useGithubPortfolio(): GithubSyncState {
     if (forceRefresh) setRefreshing(true);
 
     try {
+      const ts = Date.now();
       const endpoint = forceRefresh
-        ? '/api/github/portfolio?refresh=1'
-        : '/api/github/portfolio';
+        ? `/api/github/portfolio?refresh=1&_=${ts}`
+        : `/api/github/portfolio?_=${ts}`;
       const res = await fetch(endpoint, {
         method: 'GET',
-        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/json',
+          'Cache-Control': 'no-cache',
+          Pragma: 'no-cache',
+        },
         signal: controller.signal,
       });
 
@@ -107,14 +113,19 @@ export function useGithubPortfolio(): GithubSyncState {
     const onWindowFocus = () => {
       fetchPortfolio(false);
     };
+    const onOnline = () => {
+      fetchPortfolio(true);
+    };
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', onWindowFocus);
+    window.addEventListener('online', onOnline);
 
     return () => {
       activeControllerRef.current?.abort();
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener('online', onOnline);
     };
   }, [fetchPortfolio]);
 

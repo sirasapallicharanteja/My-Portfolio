@@ -1,4 +1,7 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import type {
   GithubActivityEvent,
   GithubActivitySummary,
@@ -15,9 +18,10 @@ import type {
 } from '../src/types/github.js';
 
 const DEFAULT_GITHUB_USERNAME = 'sirasapallicharanteja';
-const CACHE_TTL_MS = 60 * 1000; // 60 seconds (ETag 304 checks cost zero quota)
-const BACKGROUND_SYNC_INTERVAL_MS = 90 * 1000; // 90 seconds
-const MIN_MANUAL_REFRESH_COOLDOWN_MS = 10 * 1000; // 10 seconds
+const CACHE_TTL_MS = 5 * 1000; // 5s micro-coalesce window (ETag 304 checks cost zero quota)
+const BACKGROUND_SYNC_INTERVAL_MS = 30 * 1000; // 30 seconds
+const MIN_MANUAL_REFRESH_COOLDOWN_MS = 2 * 1000; // 2s anti-spam only (webhooks bypass completely)
+const SECONDARY_METADATA_TTL_MS = 2 * 60 * 1000; // 2m cadence for profile & public events when repos are 304
 const REQUEST_TIMEOUT_MS = 10 * 1000;
 const MAX_UNAUTH_DETAIL_REPOS = 12;
 
@@ -494,11 +498,277 @@ let cachedRawUser: RawGithubUser | null = null;
 let cachedEventsEtag: string | null = null;
 let cachedRawEvents: RawGithubEvent[] | null = null;
 let lastSuccessfulSyncMs = 0;
+let lastSecondarySyncMs = 0;
 let lastManualRefreshMs = 0;
+let rateLimitResetMs = 0;
+let diskCacheLoaded = false;
 let inFlightSync: Promise<GithubPortfolioResponse> | null = null;
 let syncTimer: NodeJS.Timeout | null = null;
 const repoDetailCache = new Map<number, RepoDetailCacheEntry>();
 const readmeCache = new Map<number, ReadmeCacheEntry>();
+
+function getDiskCachePath(username: string): string {
+  const safe = username.replace(/[^A-Za-z0-9_-]/g, '').toLowerCase() || 'default';
+  return path.join(os.tmpdir(), `charan-portfolio-github-cache-${safe}.json`);
+}
+
+function loadDiskCacheIfNeeded(): void {
+  if (diskCacheLoaded) return;
+  diskCacheLoaded = true;
+  try {
+    const filePath = getDiskCachePath(getGithubUsername());
+    if (!fs.existsSync(filePath)) return;
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as {
+      cachedResponse?: GithubPortfolioResponse | null;
+      cachedReposEtag?: string | null;
+      cachedRawRepos?: RawGithubRepo[] | null;
+      cachedUserEtag?: string | null;
+      cachedRawUser?: RawGithubUser | null;
+      cachedEventsEtag?: string | null;
+      cachedRawEvents?: RawGithubEvent[] | null;
+      rateLimitResetMs?: number;
+      repoDetails?: Array<[number, RepoDetailCacheEntry]>;
+    };
+    if (raw.cachedResponse) cachedResponse = raw.cachedResponse;
+    if (raw.cachedReposEtag) cachedReposEtag = raw.cachedReposEtag;
+    if (Array.isArray(raw.cachedRawRepos)) cachedRawRepos = raw.cachedRawRepos;
+    if (raw.cachedUserEtag) cachedUserEtag = raw.cachedUserEtag;
+    if (raw.cachedRawUser) cachedRawUser = raw.cachedRawUser;
+    if (raw.cachedEventsEtag) cachedEventsEtag = raw.cachedEventsEtag;
+    if (Array.isArray(raw.cachedRawEvents)) cachedRawEvents = raw.cachedRawEvents;
+    if (typeof raw.rateLimitResetMs === 'number' && Number.isFinite(raw.rateLimitResetMs)) {
+      rateLimitResetMs = raw.rateLimitResetMs;
+    }
+    if (Array.isArray(raw.repoDetails)) {
+      for (const [id, entry] of raw.repoDetails) {
+        if (typeof id === 'number' && entry) {
+          repoDetailCache.set(id, entry);
+        }
+      }
+    }
+  } catch {
+    // Ignore unreadable cache files
+  }
+}
+
+function saveDiskCache(): void {
+  try {
+    const filePath = getDiskCachePath(getGithubUsername());
+    const payload = {
+      cachedResponse,
+      cachedReposEtag,
+      cachedRawRepos,
+      cachedUserEtag,
+      cachedRawUser,
+      cachedEventsEtag,
+      cachedRawEvents,
+      rateLimitResetMs,
+      repoDetails: Array.from(repoDetailCache.entries()),
+    };
+    fs.writeFileSync(filePath, JSON.stringify(payload), 'utf-8');
+  } catch {
+    // Ignore disk write issues in read-only environments
+  }
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function makeFallbackRepoId(username: string, repoName: string): number {
+  const hash = crypto
+    .createHash('sha256')
+    .update(`${username.toLowerCase()}/${repoName.toLowerCase()}`)
+    .digest();
+  const value = hash.readUInt32BE(0) & 0x7fffffff;
+  return -(value || 1);
+}
+
+interface HtmlFallbackRepo {
+  name: string;
+  description: string | null;
+  primaryLanguage: string | null;
+  isFork: boolean;
+  pushedAt: string;
+}
+
+async function fetchPublicProfileReposHtml(username: string): Promise<HtmlFallbackRepo[]> {
+  const encodedUser = encodeURIComponent(username);
+  const url = `https://github.com/${encodedUser}?tab=repositories&sort=pushed&_=${Date.now()}`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: {
+        Accept: 'text/html',
+        'Cache-Control': 'no-cache',
+        Pragma: 'no-cache',
+        'User-Agent': 'charan-teja-portfolio-sync',
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const blocks = html.split(/<li[^>]*itemprop="owns"[^>]*>/i).slice(1);
+    const parsed: HtmlFallbackRepo[] = [];
+    const seen = new Set<string>();
+
+    for (const block of blocks) {
+      const nameMatch = block.match(/itemprop="name codeRepository"[^>]*>\s*([^<\s]+)\s*<\/a>/i);
+      const name = nameMatch?.[1]?.trim();
+      if (!name || !/^[A-Za-z0-9._-]{1,100}$/.test(name)) continue;
+      const lower = name.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+
+      const descRaw = block.match(/itemprop="description"[^>]*>([\s\S]*?)<\/p>/i)?.[1];
+      const description = descRaw
+        ? decodeHtmlEntities(descRaw.replace(/<[^>]+>/g, '')) || null
+        : null;
+
+      const langRaw = block.match(/itemprop="programmingLanguage">([^<]+)<\/span>/i)?.[1];
+      const primaryLanguage = langRaw ? decodeHtmlEntities(langRaw) || null : null;
+
+      const timeRaw = block.match(/<relative-time[^>]*datetime="([^"]+)"/i)?.[1];
+      const pushedAt =
+        timeRaw && !Number.isNaN(Date.parse(timeRaw)) ? timeRaw : new Date().toISOString();
+
+      const isFork = /Forked from/i.test(block);
+
+      parsed.push({ name, description, primaryLanguage, isFork, pushedAt });
+    }
+
+    return parsed;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function syncViaPublicProfileFallback(username: string): Promise<GithubPortfolioResponse | null> {
+  const htmlRepos = await fetchPublicProfileReposHtml(username);
+  if (htmlRepos.length === 0) return null;
+
+  const existingByName = new Map<string, GithubRepoRecord>();
+  for (const existing of cachedResponse?.repositories ?? []) {
+    existingByName.set(existing.name.toLowerCase(), existing);
+  }
+
+  const encodedUser = encodeURIComponent(username);
+  const mergedRepos: GithubRepoRecord[] = htmlRepos.map((item) => {
+    const existing = existingByName.get(item.name.toLowerCase());
+    const effectiveLangs =
+      existing && existing.languages.length > 0
+        ? existing.languages
+        : item.primaryLanguage
+        ? [item.primaryLanguage]
+        : [];
+    const effectiveLangBytes =
+      existing && Object.keys(existing.languageBytes).length > 0
+        ? existing.languageBytes
+        : item.primaryLanguage
+        ? { [item.primaryLanguage]: 1 }
+        : {};
+    const effectiveDesc = item.description ?? existing?.description ?? null;
+    const isNewerPush =
+      !existing || (Date.parse(item.pushedAt) || 0) > (Date.parse(existing.pushedAt) || 0);
+    const cachedReadme = existing ? readmeCache.get(existing.id) : undefined;
+    const category = classifyProjectCategory({
+      name: item.name,
+      description: effectiveDesc,
+      topics: existing?.topics ?? [],
+      languages: effectiveLangs,
+      primaryLanguage: item.primaryLanguage ?? existing?.primaryLanguage ?? null,
+      isFork: item.isFork,
+      readmeText: cachedReadme?.plainText,
+    });
+
+    return {
+      id: existing?.id ?? makeFallbackRepoId(username, item.name),
+      name: item.name,
+      fullName: existing?.fullName ?? `${username}/${item.name}`,
+      description: effectiveDesc,
+      repoUrl:
+        existing?.repoUrl ??
+        `https://github.com/${encodedUser}/${encodeURIComponent(item.name)}`,
+      homepageUrl: existing?.homepageUrl ?? null,
+      liveUrl: existing?.liveUrl ?? null,
+      liveProvider: existing?.liveProvider ?? null,
+      primaryLanguage: item.primaryLanguage ?? existing?.primaryLanguage ?? null,
+      languages: effectiveLangs,
+      languageBytes: effectiveLangBytes,
+      topics: existing?.topics ?? [],
+      stars: existing?.stars ?? 0,
+      forks: existing?.forks ?? 0,
+      isFork: item.isFork,
+      hasPages: existing?.hasPages ?? false,
+      createdAt: existing?.createdAt ?? item.pushedAt,
+      updatedAt: isNewerPush ? item.pushedAt : existing?.updatedAt ?? item.pushedAt,
+      pushedAt: isNewerPush ? item.pushedAt : existing?.pushedAt ?? item.pushedAt,
+      defaultBranch: existing?.defaultBranch ?? 'main',
+      latestCommit: isNewerPush ? null : existing?.latestCommit ?? null,
+      category,
+    };
+  });
+
+  mergedRepos.sort((a, b) => {
+    const tA = Date.parse(a.pushedAt || a.updatedAt) || 0;
+    const tB = Date.parse(b.pushedAt || b.updatedAt) || 0;
+    return tB - tA;
+  });
+
+  const skills = aggregateSkills(mergedRepos);
+  const activity = buildActivitySummary(mergedRepos, cachedRawEvents);
+  const profile: GithubProfileInfo | null = cachedResponse?.profile
+    ? { ...cachedResponse.profile, publicRepos: mergedRepos.length }
+    : {
+        login: username,
+        name: null,
+        bio: null,
+        avatarUrl: null,
+        htmlUrl: `https://github.com/${encodedUser}`,
+        publicRepos: mergedRepos.length,
+        followers: 0,
+        following: 0,
+      };
+
+  const resetMins =
+    rateLimitResetMs > Date.now()
+      ? Math.max(1, Math.ceil((rateLimitResetMs - Date.now()) / 60000))
+      : null;
+
+  const warning = resetMins
+    ? `Synced public repository list directly while GitHub REST API quota resets (~${resetMins}m). Add GITHUB_TOKEN for uninterrupted commit & deployment tracking.`
+    : 'Synced public repository list directly while GitHub REST API quota recovers.';
+
+  const response: GithubPortfolioResponse = {
+    profile,
+    repositories: mergedRepos,
+    skills,
+    activity,
+    syncedAt: new Date().toISOString(),
+    source: 'stale-cache',
+    rateLimitRemaining: 0,
+    hasToken: Boolean(process.env.GITHUB_TOKEN?.trim()),
+    warning,
+  };
+
+  cachedResponse = response;
+  lastSuccessfulSyncMs = Date.now();
+  saveDiskCache();
+  return response;
+}
 
 async function fetchGithubJson<T>(
   apiPath: string,
@@ -521,14 +791,22 @@ async function fetchGithubJson<T>(
 
     const res = await fetch(url, {
       method: 'GET',
+      cache: 'no-store',
       headers,
       signal: controller.signal,
     });
     const remainingHeader = res.headers.get('x-ratelimit-remaining');
+    const resetHeader = res.headers.get('x-ratelimit-reset');
     const rateLimitRemaining =
       remainingHeader !== null && /^\d+$/.test(remainingHeader)
         ? Number(remainingHeader)
         : null;
+    if (resetHeader && /^\d+$/.test(resetHeader)) {
+      const parsedResetMs = Number(resetHeader) * 1000;
+      if (rateLimitRemaining === 0 && parsedResetMs > Date.now()) {
+        rateLimitResetMs = parsedResetMs;
+      }
+    }
     const etag = res.headers.get('etag');
 
     if (res.status === 304) {
@@ -933,33 +1211,67 @@ function buildActivitySummary(
   };
 }
 
-async function performSync(): Promise<GithubPortfolioResponse> {
+async function performSync(forceSecondary = false): Promise<GithubPortfolioResponse> {
+  loadDiskCacheIfNeeded();
   const username = getGithubUsername();
   const encodedUser = encodeURIComponent(username);
   const hasToken = Boolean(process.env.GITHUB_TOKEN?.trim());
   const remainingRef: { value: number | null } = { value: null };
 
-  const [userRes, reposRes, eventsRes] = await Promise.all([
+  // If unauthenticated REST quota is exhausted, check public profile HTML directly
+  if (!hasToken && rateLimitResetMs > Date.now()) {
+    const fallback = await syncViaPublicProfileFallback(username);
+    if (fallback) return fallback;
+  }
+
+  // Always check /repos with conditional ETag first (304 costs zero quota and immediately catches new pushes)
+  const reposRes = await fetchGithubJson<RawGithubRepo[]>(
+    `/users/${encodedUser}/repos?per_page=100&sort=pushed&type=owner`,
+    { etag: cachedReposEtag }
+  );
+
+  if (reposRes.etag) cachedReposEtag = reposRes.etag;
+  if (reposRes.rateLimitRemaining !== null) {
+    remainingRef.value = reposRes.rateLimitRemaining;
+    if (reposRes.rateLimitRemaining > 0) rateLimitResetMs = 0;
+  }
+
+  const shouldRefreshSecondary =
+    forceSecondary ||
+    !reposRes.notModified ||
+    !cachedRawUser ||
+    !cachedRawEvents ||
+    Date.now() - lastSecondarySyncMs >= SECONDARY_METADATA_TTL_MS;
+
+  if (!shouldRefreshSecondary && reposRes.notModified && cachedResponse && cachedRawRepos) {
+    const refreshed: GithubPortfolioResponse = {
+      ...cachedResponse,
+      syncedAt: new Date().toISOString(),
+      source: 'live',
+      rateLimitRemaining: remainingRef.value ?? cachedResponse.rateLimitRemaining,
+      hasToken,
+      warning: null,
+    };
+    cachedResponse = refreshed;
+    lastSuccessfulSyncMs = Date.now();
+    saveDiskCache();
+    return refreshed;
+  }
+
+  const [userRes, eventsRes] = await Promise.all([
     fetchGithubJson<RawGithubUser>(`/users/${encodedUser}`, { etag: cachedUserEtag }).catch(
       () => null
-    ),
-    fetchGithubJson<RawGithubRepo[]>(
-      `/users/${encodedUser}/repos?per_page=100&sort=pushed&type=owner`,
-      { etag: cachedReposEtag }
     ),
     fetchGithubJson<RawGithubEvent[]>(`/users/${encodedUser}/events/public?per_page=15`, {
       etag: cachedEventsEtag,
     }).catch(() => null),
   ]);
 
+  lastSecondarySyncMs = Date.now();
   if (userRes?.etag) cachedUserEtag = userRes.etag;
   if (userRes?.data) cachedRawUser = userRes.data;
-  if (reposRes.etag) cachedReposEtag = reposRes.etag;
   if (eventsRes?.etag) cachedEventsEtag = eventsRes.etag;
   if (eventsRes && Array.isArray(eventsRes.data)) cachedRawEvents = eventsRes.data;
-  if (reposRes.rateLimitRemaining !== null) {
-    remainingRef.value = reposRes.rateLimitRemaining;
-  }
 
   // Zero-cost fast path: neither repo list nor events changed
   const eventsUnchanged = !eventsRes || eventsRes.notModified;
@@ -974,6 +1286,7 @@ async function performSync(): Promise<GithubPortfolioResponse> {
     };
     cachedResponse = refreshed;
     lastSuccessfulSyncMs = Date.now();
+    saveDiskCache();
     return refreshed;
   }
 
@@ -1106,20 +1419,29 @@ async function performSync(): Promise<GithubPortfolioResponse> {
 
   cachedResponse = response;
   lastSuccessfulSyncMs = Date.now();
+  saveDiskCache();
   return response;
 }
 
 export async function getGithubPortfolioData(options?: {
   forceRefresh?: boolean;
+  bypassCooldown?: boolean;
 }): Promise<GithubPortfolioResponse> {
+  loadDiskCacheIfNeeded();
   const now = Date.now();
   const force = Boolean(options?.forceRefresh);
+  const bypassCooldown = Boolean(options?.bypassCooldown);
 
-  if (force && now - lastManualRefreshMs < MIN_MANUAL_REFRESH_COOLDOWN_MS && cachedResponse) {
+  if (
+    force &&
+    !bypassCooldown &&
+    now - lastManualRefreshMs < MIN_MANUAL_REFRESH_COOLDOWN_MS &&
+    cachedResponse
+  ) {
     return {
       ...cachedResponse,
       source: 'cache',
-      warning: 'Recently synced. Please wait a few seconds before refreshing again.',
+      warning: 'Recently synced. Please wait a moment before refreshing again.',
     };
   }
 
@@ -1132,7 +1454,7 @@ export async function getGithubPortfolioData(options?: {
   }
 
   if (!inFlightSync) {
-    inFlightSync = performSync().finally(() => {
+    inFlightSync = performSync(force).finally(() => {
       inFlightSync = null;
     });
   }
@@ -1140,6 +1462,10 @@ export async function getGithubPortfolioData(options?: {
   try {
     return await inFlightSync;
   } catch (err) {
+    const fallback = await syncViaPublicProfileFallback(getGithubUsername());
+    if (fallback) {
+      return fallback;
+    }
     const message =
       err instanceof Error ? err.message : 'Unable to reach the GitHub API right now.';
     if (cachedResponse) {
@@ -1265,6 +1591,7 @@ export async function getGithubReadme(repoName: string): Promise<GithubReadmeRes
 
 export function invalidateGithubCache(): void {
   lastSuccessfulSyncMs = 0;
+  lastSecondarySyncMs = 0;
   lastManualRefreshMs = 0;
   cachedReposEtag = null;
   cachedUserEtag = null;

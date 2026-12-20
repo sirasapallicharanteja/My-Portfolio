@@ -65,7 +65,10 @@ async function startServer() {
   });
 
   app.get('/api/github/portfolio', async (req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.setHeader('Surrogate-Control', 'no-store');
     const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
     try {
       const payload = await getGithubPortfolioData({ forceRefresh });
@@ -79,7 +82,8 @@ async function startServer() {
   });
 
   app.get('/api/github/readme/:repo', async (req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Surrogate-Control', 'no-store');
     const rawRepo = req.params.repo;
     if (typeof rawRepo !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(rawRepo)) {
       res.status(400).json({ error: 'Invalid repository name.' });
@@ -124,7 +128,7 @@ async function startServer() {
     }
 
     invalidateGithubCache();
-    getGithubPortfolioData({ forceRefresh: true }).catch((err) => {
+    getGithubPortfolioData({ forceRefresh: true, bypassCooldown: true }).catch((err) => {
       console.warn('Webhook-triggered GitHub sync failed:', err instanceof Error ? err.message : err);
     });
 
