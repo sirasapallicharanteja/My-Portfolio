@@ -11,7 +11,8 @@ export default function EndorsementsSlide() {
       if (saved) {
         const parsed = JSON.parse(saved) as EndorsementItem[];
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
+          const cleaned = parsed.filter((item) => item.id !== 'slot-client');
+          if (cleaned.length > 0) return cleaned;
         }
       }
     } catch {
@@ -68,11 +69,17 @@ export default function EndorsementsSlide() {
             <span className="hero-vibrant-text">Peer Endorsements</span>
           </h2>
           <p className="font-mono text-xs tracking-wider uppercase text-white/90">
-            Open Source · Client Notes
+            Open Source · Peer Notes
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+        <div
+          className={`grid grid-cols-1 gap-6 items-stretch ${
+            endorsements.length === 2
+              ? 'md:grid-cols-2 max-w-4xl mx-auto w-full'
+              : 'md:grid-cols-3'
+          }`}
+        >
           {endorsements.map((item) => {
             const borderColor =
               item.accent === 'violet'

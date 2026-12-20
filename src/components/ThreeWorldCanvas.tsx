@@ -13,6 +13,7 @@ import {
   type DisposableResource,
 } from '../three/worldModels';
 import { buildOrbitingUniverse, type OrbitCardItem } from '../three/orbitWorld';
+import { buildBackgroundAtmosphere } from '../three/backgroundEffects';
 
 interface ThreeWorldCanvasProps {
   activeSlide: number;
@@ -157,8 +158,8 @@ export default function ThreeWorldCanvas({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x05050a);
-    scene.fog = new THREE.FogExp2(0x05050a, 0.025);
+    scene.background = new THREE.Color(0x060614);
+    scene.fog = new THREE.FogExp2(0x0b0820, 0.019);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
@@ -184,11 +185,11 @@ export default function ThreeWorldCanvas({
     controls.target.set(0, 0.3, 0);
     controls.enabled = exploreModeRef.current;
 
-    // 3-Point Warm/Cool Lighting Rig
-    const hemiLight = new THREE.HemisphereLight(0x88ccff, 0x160b2e, 0.78);
+    // 3-Point Warm/Cool Lighting Rig + cosmic horizon rim
+    const hemiLight = new THREE.HemisphereLight(0x9bd7ff, 0x241046, 0.92);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff1dc, 1.35);
+    const keyLight = new THREE.DirectionalLight(0xfff2de, 1.4);
     keyLight.position.set(7, 11, 8);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -203,13 +204,17 @@ export default function ThreeWorldCanvas({
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const rimCyan = new THREE.PointLight(0x00f0ff, 14, 28, 2);
-    rimCyan.position.set(-6, 3.5, 5);
+    const rimCyan = new THREE.PointLight(0x00f0ff, 18, 34, 2);
+    rimCyan.position.set(-7, 4, 5);
     scene.add(rimCyan);
 
-    const rimMagenta = new THREE.PointLight(0xff2e93, 12, 28, 2);
-    rimMagenta.position.set(6, -2.5, 4);
+    const rimMagenta = new THREE.PointLight(0xff2e93, 15, 34, 2);
+    rimMagenta.position.set(7, -2, 4);
     scene.add(rimMagenta);
+
+    const backViolet = new THREE.PointLight(0x8a2be2, 22, 42, 1.8);
+    backViolet.position.set(0, 5.5, -14);
+    scene.add(backViolet);
 
     const disposables: DisposableResource[] = [envTarget];
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -223,8 +228,10 @@ export default function ThreeWorldCanvas({
     const groundGeo = new THREE.CircleGeometry(64, 64);
     const groundMat = new THREE.MeshStandardMaterial({
       map: gridTex,
-      roughness: 0.72,
-      metalness: 0.25,
+      roughness: 0.62,
+      metalness: 0.38,
+      emissive: 0x09132c,
+      emissiveIntensity: 0.35,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
@@ -313,38 +320,9 @@ export default function ThreeWorldCanvas({
     scene.add(shardInstanced);
     disposables.push(shardGeo, shardMat);
 
-    // Particle Starfield (Adaptive count)
-    const particleCount = isLowPowerDevice ? 600 : 1800;
-    const positions = new Float32Array(particleCount * 3);
-    const colors = new Float32Array(particleCount * 3);
-    const c1 = new THREE.Color(0x00f0ff);
-    const c2 = new THREE.Color(0x8a2be2);
-    const c3 = new THREE.Color(0xff2e93);
-
-    for (let i = 0; i < particleCount; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 58;
-      positions[i * 3 + 1] = Math.random() * 30 - 3.2;
-      positions[i * 3 + 2] = (Math.random() - 0.5) * 60 - 8;
-      const pick = i % 3 === 0 ? c1 : i % 3 === 1 ? c2 : c3;
-      colors[i * 3] = pick.r;
-      colors[i * 3 + 1] = pick.g;
-      colors[i * 3 + 2] = pick.b;
-    }
-
-    const pGeo = new THREE.BufferGeometry();
-    pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    pGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    const pMat = new THREE.PointsMaterial({
-      size: 0.095,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const particles = new THREE.Points(pGeo, pMat);
-    scene.add(particles);
-    disposables.push(pGeo, pMat);
+    // Rich Procedural Nebula Sky Dome, Twinkling Stars, Bokeh Dust, Horizon Waves, Arcs & Shooting Stars
+    const atmosphere = buildBackgroundAtmosphere(groundY, isLowPowerDevice, disposables);
+    scene.add(atmosphere.group);
 
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
@@ -448,9 +426,13 @@ export default function ThreeWorldCanvas({
     window.addEventListener('mousemove', onMouseMove, { passive: true });
 
     const onResize = () => {
+      const pr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(pr);
       renderer.setSize(window.innerWidth, window.innerHeight);
+      atmosphere.starMaterial.uniforms.uPixelRatio.value = pr;
+      atmosphere.dustMaterial.uniforms.uPixelRatio.value = pr;
     };
     window.addEventListener('resize', onResize);
 
@@ -520,7 +502,10 @@ export default function ThreeWorldCanvas({
       heroShadow.visible = !isExploring;
       orbitUniverse.root.visible = isExploring;
 
-      if (!prefersReducedMotion && autoOrbitRef.current) {
+      const animateMotion = !prefersReducedMotion && autoOrbitRef.current;
+      atmosphere.horizonGlow.visible = !isExploring;
+
+      if (animateMotion) {
         orbitElapsed += dt;
         astrolabe.outerLattice.rotation.y += dt * 0.22;
         astrolabe.outerLattice.rotation.x += dt * 0.1;
@@ -531,11 +516,20 @@ export default function ThreeWorldCanvas({
         astrolabe.ringEquatorial.rotation.x += dt * 0.28;
         astrolabe.satellites.rotation.z += dt * 0.32;
         shardInstanced.rotation.y += dt * 0.05;
-        particles.rotation.y += dt * 0.032;
 
         orbitUniverse.sunCore.rotation.y += dt * 0.28;
         orbitUniverse.sunCorona.scale.setScalar(1 + Math.sin(orbitElapsed * 2.2) * 0.04);
       }
+
+      atmosphere.update(
+        orbitElapsed,
+        dt,
+        mouseX,
+        mouseY,
+        activeSlideRef.current,
+        isExploring,
+        animateMotion
+      );
 
       if (isExploring) {
         // Billboard CHARAN TEJA solar nameplate toward camera
@@ -632,7 +626,7 @@ export default function ThreeWorldCanvas({
   if (webglUnavailable) {
     return (
       <div
-        className="fixed inset-0 z-0 pointer-events-none bg-[radial-gradient(circle_at_72%_45%,rgba(0,240,255,0.16),rgba(138,43,226,0.12)_32%,rgba(5,5,10,1)_72%)]"
+        className="fixed inset-0 z-0 pointer-events-none bg-[radial-gradient(ellipse_at_20%_25%,rgba(0,240,255,0.22),transparent_48%),radial-gradient(ellipse_at_80%_70%,rgba(255,46,147,0.2),transparent_52%),radial-gradient(circle_at_50%_50%,rgba(138,43,226,0.24),rgba(5,6,17,1)_75%)]"
         aria-hidden="true"
       />
     );

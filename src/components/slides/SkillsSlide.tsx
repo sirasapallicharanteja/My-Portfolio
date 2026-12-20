@@ -1,7 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AI_PLATFORMS, SKILLS } from '../../data/portfolioData';
+import { RefreshCw } from 'lucide-react';
+import { AI_PLATFORMS, SKILLS, type SkillItem } from '../../data/portfolioData';
+import { formatRelativeDate } from '../../utils/githubMerge';
 
-export default function SkillsSlide() {
+interface SkillsSlideProps {
+  skills?: SkillItem[];
+  syncedAt?: string | null;
+  refreshing?: boolean;
+  onRefreshGithub?: () => void;
+}
+
+export default function SkillsSlide({
+  skills = SKILLS,
+  syncedAt = null,
+  refreshing = false,
+  onRefreshGithub,
+}: SkillsSlideProps) {
   const [activeIdx, setActiveIdx] = useState(0);
   const [autoOrbit, setAutoOrbit] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -20,9 +34,9 @@ export default function SkillsSlide() {
 
   const sphereCoords = useMemo(() => {
     const radius = 126;
-    const total = SKILLS.length;
+    const total = skills.length;
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-    return SKILLS.map((_, i) => {
+    return skills.map((_, i) => {
       const y = 1 - (i / (total - 1 || 1)) * 2;
       const rAtY = Math.sqrt(Math.max(0, 1 - y * y));
       const theta = goldenAngle * i;
@@ -33,7 +47,7 @@ export default function SkillsSlide() {
         radius,
       };
     });
-  }, []);
+  }, [skills]);
 
   useEffect(() => {
     const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -98,7 +112,8 @@ export default function SkillsSlide() {
     };
   }, [sphereCoords]);
 
-  const activeSkill = SKILLS[activeIdx] ?? SKILLS[0];
+  const safeActiveIdx = activeIdx < skills.length ? activeIdx : 0;
+  const activeSkill = skills[safeActiveIdx] ?? skills[0];
 
   return (
     <section id="zone-skills" className="deck-slide">
@@ -128,8 +143,23 @@ export default function SkillsSlide() {
                 >
                   {autoOrbit ? 'Orbit: On' : 'Orbit: Off'}
                 </button>
+                {onRefreshGithub && (
+                  <button
+                    type="button"
+                    onClick={onRefreshGithub}
+                    disabled={refreshing}
+                    title={syncedAt ? `GitHub synced ${formatRelativeDate(syncedAt)}` : 'Sync skills from GitHub'}
+                    className="hoverable inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-neon-cyan/30 bg-void-surface/85 font-mono text-[11px] text-ink-muted hover:text-neon-cyan hover:border-neon-cyan disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${refreshing ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>{refreshing ? 'Syncing' : 'Sync'}</span>
+                  </button>
+                )}
                 <span className="font-mono text-[11px] text-neon-violet tabular-nums">
-                  {SKILLS.length} Nodes
+                  {skills.length} Nodes
                 </span>
               </div>
             </div>
@@ -145,8 +175,8 @@ export default function SkillsSlide() {
               <div className="pointer-events-none absolute w-[210px] h-[210px] sm:w-[240px] sm:h-[240px] rounded-full border border-dashed border-neon-violet/30 rotate-12" />
               <div className="pointer-events-none absolute w-3 h-3 rounded-full bg-neon-magenta/80 shadow-[0_0_24px_#FF2E93]" />
 
-              {SKILLS.map((skill, idx) => {
-                const isSelected = idx === activeIdx;
+              {skills.map((skill, idx) => {
+                const isSelected = idx === safeActiveIdx;
                 return (
                   <button
                     key={skill.name}
@@ -179,7 +209,7 @@ export default function SkillsSlide() {
                   {activeSkill.category}
                 </span>
                 <span className="font-mono text-xs text-neon-magenta tabular-nums">
-                  {String(activeIdx + 1).padStart(2, '0')} / {String(SKILLS.length).padStart(2, '0')}
+                  {String(safeActiveIdx + 1).padStart(2, '0')} / {String(skills.length).padStart(2, '0')}
                 </span>
               </div>
               <h3 className="font-display text-2xl md:text-3xl font-bold text-ink-primary">
@@ -188,6 +218,15 @@ export default function SkillsSlide() {
               <p className="font-body text-sm md:text-base text-ink-muted leading-relaxed">
                 {activeSkill.desc}
               </p>
+              {activeSkill.source === 'github' && activeSkill.repoCount !== undefined && (
+                <p className="font-mono text-[11px] text-neon-cyan">
+                  GitHub: detected in {activeSkill.repoCount}{' '}
+                  {activeSkill.repoCount === 1 ? 'public repository' : 'public repositories'}
+                  {activeSkill.repositories && activeSkill.repositories.length > 0
+                    ? ` · ${activeSkill.repositories.slice(0, 3).join(', ')}`
+                    : ''}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col gap-2.5 pt-4 border-t border-neon-cyan/15">
@@ -195,8 +234,8 @@ export default function SkillsSlide() {
                 Select Skill Node
               </span>
               <div className="flex flex-wrap gap-2">
-                {SKILLS.map((skill, idx) => {
-                  const isSelected = idx === activeIdx;
+                {skills.map((skill, idx) => {
+                  const isSelected = idx === safeActiveIdx;
                   return (
                     <button
                       key={skill.name}
@@ -217,11 +256,11 @@ export default function SkillsSlide() {
           </div>
         </div>
 
-        {/* Freelancing & AI Platforms Strip */}
+        {/* AI Platforms & Tools Strip */}
         <div className="flex flex-col gap-4 pt-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-xs uppercase tracking-widest text-neon-cyan">
-              Freelancing &amp; AI Platforms
+              AI Platforms &amp; Tools
             </span>
             <span className="font-mono text-[11px] text-ink-muted">
               LLMs, research engines &amp; modern AI workflows

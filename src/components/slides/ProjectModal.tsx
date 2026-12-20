@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { X } from 'lucide-react';
+import { GitCommitHorizontal, GitFork, Github, Globe, Star, X } from 'lucide-react';
 import type { ProjectItem } from '../../data/portfolioData';
+import { formatRelativeDate, isSafeExternalUrl } from '../../utils/githubMerge';
 
 interface ProjectModalProps {
   project: ProjectItem | null;
@@ -18,6 +19,10 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
   }, [project, onClose]);
 
   if (!project) return null;
+
+  const hasRepoUrl = isSafeExternalUrl(project.repoUrl);
+  const hasLiveUrl = isSafeExternalUrl(project.liveUrl);
+  const updatedLabel = formatRelativeDate(project.pushedAt || project.updatedAt);
 
   return (
     <div
@@ -48,9 +53,73 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
         </div>
 
         <p className="font-body text-sm text-ink-muted leading-relaxed">{project.summary}</p>
+
+        {project.source === 'github' && (
+          <div className="flex flex-wrap items-center gap-4 font-mono text-xs text-ink-muted tabular-nums">
+            <span className="inline-flex items-center gap-1.5">
+              <Star className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+              {project.stars ?? 0} stars
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <GitFork className="w-3.5 h-3.5 text-neon-cyan" aria-hidden="true" />
+              {project.forks ?? 0} forks
+            </span>
+            {updatedLabel && <span>Updated {updatedLabel}</span>}
+          </div>
+        )}
+
+        {project.latestCommit && (
+          <div className="rounded-lg border border-neon-cyan/20 bg-void-surface/80 p-3 flex flex-col gap-1">
+            <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-neon-cyan">
+              <span className="inline-flex items-center gap-1.5">
+                <GitCommitHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                Latest commit · {project.latestCommit.sha}
+              </span>
+              <span className="text-ink-muted">
+                {formatRelativeDate(project.latestCommit.date)}
+              </span>
+            </div>
+            <p className="font-body text-xs text-ink-primary leading-relaxed">
+              {project.latestCommit.message || 'Commit pushed to repository'}
+            </p>
+          </div>
+        )}
+
         <div className="pt-2 border-t border-neon-cyan/15 font-mono text-xs text-neon-violet">
           Focus: {project.focus}
         </div>
+
+        {(hasRepoUrl || hasLiveUrl) && (
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            {hasRepoUrl && (
+              <a
+                href={project.repoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hoverable inline-flex items-center gap-2 px-4 py-2 rounded-full border border-neon-cyan/50 bg-neon-cyan/10 font-mono text-xs text-neon-cyan hover:bg-neon-cyan hover:text-void transition-colors whitespace-nowrap"
+              >
+                <Github className="w-4 h-4" aria-hidden="true" />
+                <span>GitHub Repository</span>
+              </a>
+            )}
+            {hasLiveUrl && (
+              <a
+                href={project.liveUrl!}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hoverable inline-flex items-center gap-2 px-4 py-2 rounded-full border border-status-done/60 bg-status-done/15 font-mono text-xs text-emerald-300 hover:bg-status-done hover:text-void transition-colors whitespace-nowrap"
+              >
+                <Globe className="w-4 h-4" aria-hidden="true" />
+                <span>
+                  Live Demo
+                  {project.liveProvider && project.liveProvider !== 'Live'
+                    ? ` · ${project.liveProvider}`
+                    : ''}
+                </span>
+              </a>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

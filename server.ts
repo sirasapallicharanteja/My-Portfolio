@@ -4,6 +4,16 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import {
+  getGithubPortfolioData,
+  invalidateGithubCache,
+  startGithubPeriodicSync,
+  verifyGithubWebhookSignature,
+} from './server/githubSync.js';
+
+interface RawBodyRequest extends Request {
+  rawBody?: Buffer;
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -39,11 +49,61 @@ function isSafeHttpUrl(rawUrl: string | undefined): rawUrl is string {
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '64kb' }));
+  app.use(
+    express.json({
+      limit: '128kb',
+      verify: (req, _res, buf) => {
+        (req as RawBodyRequest).rawBody = Buffer.from(buf);
+      },
+    })
+  );
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     next();
+  });
+
+  app.get('/api/github/portfolio', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    try {
+      const payload = await getGithubPortfolioData({ forceRefresh });
+      res.json(payload);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to fetch GitHub portfolio data.';
+      const status = message.toLowerCase().includes('rate limit') ? 429 : 502;
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/github/webhook', (req: RawBodyRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!process.env.GITHUB_WEBHOOK_SECRET?.trim()) {
+      res.status(503).json({
+        error: 'GITHUB_WEBHOOK_SECRET is not configured on the server.',
+      });
+      return;
+    }
+
+    const signature = req.get('X-Hub-Signature-256');
+    if (!verifyGithubWebhookSignature(req.rawBody, signature)) {
+      res.status(401).json({ error: 'Invalid webhook signature.' });
+      return;
+    }
+
+    const event = req.get('X-GitHub-Event') || 'unknown';
+    if (event === 'ping') {
+      res.json({ ok: true, event: 'ping' });
+      return;
+    }
+
+    invalidateGithubCache();
+    getGithubPortfolioData({ forceRefresh: true }).catch((err) => {
+      console.warn('Webhook-triggered GitHub sync failed:', err instanceof Error ? err.message : err);
+    });
+
+    res.status(202).json({ ok: true, event, status: 'sync-queued' });
   });
 
   app.post('/api/research/search', async (req: Request, res: Response) => {
@@ -115,6 +175,7 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);
+    startGithubPeriodicSync();
   });
 }
 

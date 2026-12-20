@@ -1,0 +1,33 @@
+name: Sync Portfolio with GitHub
+
+on:
+  push:
+  repository:
+    types: [created, edited, publicized, deleted]
+  deployment_status:
+  schedule:
+    # Periodic sync every 6 hours
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+jobs:
+  notify-portfolio:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger signed portfolio GitHub refresh
+        env:
+          PORTFOLIO_WEBHOOK_URL: ${{ secrets.PORTFOLIO_WEBHOOK_URL }}
+          GITHUB_WEBHOOK_SECRET: ${{ secrets.GITHUB_WEBHOOK_SECRET }}
+        run: |
+          if [ -z "$PORTFOLIO_WEBHOOK_URL" ] || [ -z "$GITHUB_WEBHOOK_SECRET" ]; then
+            echo "Set PORTFOLIO_WEBHOOK_URL and GITHUB_WEBHOOK_SECRET in repository secrets to enable webhook sync."
+            exit 0
+          fi
+          PAYLOAD=$(printf '{"event":"%s","repository":"%s","ref":"%s","timestamp":"%s"}' \
+            "$GITHUB_EVENT_NAME" "$GITHUB_REPOSITORY" "$GITHUB_REF" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+          SIGNATURE="sha256=$(printf '%s' "$PAYLOAD" | openssl dgst -sha256 -hmac "$GITHUB_WEBHOOK_SECRET" | sed 's/^.* //')"
+          curl -fsSL -X POST "$PORTFOLIO_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -H "X-GitHub-Event: ${GITHUB_EVENT_NAME}" \
+            -H "X-Hub-Signature-256: ${SIGNATURE}" \
+            -d "$PAYLOAD"

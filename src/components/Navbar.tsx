@@ -71,20 +71,21 @@ export default function Navbar({
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-neon-cyan/15 bg-void/90">
+    <header className="sticky top-0 z-40 relative bg-[#050612]/92 border-b border-neon-cyan/20 shadow-[0_6px_32px_rgba(0,0,0,0.45)]">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-neon-cyan/60 to-transparent" />
       <div className="max-w-[1200px] mx-auto px-4 md:px-6 h-16 flex items-center justify-between gap-4">
         <button
           type="button"
           onClick={() => onSelectSlide(0)}
           className="hoverable flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan rounded whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <span className="w-2.5 h-2.5 rounded-full bg-neon-cyan shadow-[0_0_12px_#00F0FF]" />
+          <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-neon-cyan to-neon-magenta shadow-[0_0_12px_#00F0FF]" />
           <span className="font-display font-bold text-base tracking-wide text-ink-primary">
             {PROFILE.brand}
           </span>
         </button>
 
-        <nav aria-label="Virtual zones" className="hidden md:flex items-center gap-5">
+        <nav aria-label="Virtual zones" className="hidden md:flex items-center gap-3.5 lg:gap-4">
           {SLIDES.map((slide) => {
             const isActive = slide.index === activeSlide;
             return (
@@ -93,11 +94,19 @@ export default function Navbar({
                 type="button"
                 onClick={() => onSelectSlide(slide.index)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`hoverable font-mono text-xs uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan rounded px-1 py-0.5 ${
-                  isActive ? 'text-neon-cyan' : 'text-ink-muted hover:text-neon-cyan'
+                className={`hoverable relative font-mono text-xs uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan rounded px-1 py-1.5 ${
+                  isActive
+                    ? 'text-neon-cyan font-semibold'
+                    : 'text-ink-muted hover:text-neon-cyan'
                 }`}
               >
                 {slide.navLabel}
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-1 -bottom-[1px] h-[2px] rounded-full bg-gradient-to-r from-neon-cyan via-neon-violet to-neon-magenta shadow-[0_0_10px_rgba(0,240,255,0.8)]"
+                  />
+                )}
               </button>
             );
           })}

@@ -1,7 +1,14 @@
+import type { GithubCommitInfo, LiveProvider } from '../types/github';
+
 export interface SkillItem {
   name: string;
   category: string;
   desc: string;
+  source?: 'curated' | 'github';
+  kind?: 'language' | 'topic';
+  repoCount?: number;
+  totalBytes?: number;
+  repositories?: string[];
 }
 
 export interface PlatformItem {
@@ -19,13 +26,19 @@ export interface ProjectItem {
   summary: string;
   focus: string;
   accent: 'cyan' | 'violet' | 'magenta';
-}
-
-export interface SandboxPreset {
-  id: 'detective' | 'physics' | 'analyzer';
-  label: string;
-  file: string;
-  code: string;
+  source?: 'curated' | 'github';
+  repoUrl?: string;
+  liveUrl?: string | null;
+  liveProvider?: LiveProvider | null;
+  primaryLanguage?: string | null;
+  languages?: string[];
+  topics?: string[];
+  stars?: number;
+  forks?: number;
+  isFork?: boolean;
+  updatedAt?: string;
+  pushedAt?: string;
+  latestCommit?: GithubCommitInfo | null;
 }
 
 export interface EndorsementItem {
@@ -49,20 +62,20 @@ export const SLIDES: SlideDefinition[] = [
   { id: 'zone-about', index: 0, navLabel: '01. Portfolio', shortTitle: 'Portfolio' },
   { id: 'zone-skills', index: 1, navLabel: '02. Skills', shortTitle: 'Skills' },
   { id: 'zone-projects', index: 2, navLabel: '03. Projects', shortTitle: 'Projects' },
-  { id: 'zone-playground', index: 3, navLabel: '04. Sandbox', shortTitle: 'Sandbox' },
-  { id: 'zone-endorsements', index: 4, navLabel: '05. Endorsements', shortTitle: 'Endorsements' },
-  { id: 'zone-contact', index: 5, navLabel: '06. Contact', shortTitle: 'Contact' },
+  { id: 'zone-endorsements', index: 3, navLabel: '04. Endorsements', shortTitle: 'Endorsements' },
+  { id: 'zone-contact', index: 4, navLabel: '05. Contact', shortTitle: 'Contact' },
+  { id: 'zone-resume', index: 5, navLabel: '06. Resume', shortTitle: 'Resume' },
 ];
 
 export const PROFILE = {
   name: 'Charan Teja',
   brand: 'CHARAN TEJA',
-  role: 'First-Year B.Tech CSE (AI & ML) Student · Developer · Researcher · Freelancer',
+  role: 'First-Year B.Tech CSE (AI & ML) Student · Developer · Researcher',
   summary:
     "I'm Charan Teja, a CSE student specializing in AI and ML. I build responsive websites, explore artificial intelligence, conduct technical research, craft presentations, edit videos, and develop practical digital solutions.",
   email: 'sirasapallicharanteja6@gmail.com',
   linkedin: 'https://www.linkedin.com/in/charan-teja-sirasapalli-80694342a/',
-  github: 'https://github.com',
+  github: 'https://github.com/sirasapallicharanteja',
 };
 
 export const HIGHLIGHTS = [
@@ -70,11 +83,6 @@ export const HIGHLIGHTS = [
     title: 'Research Focus',
     text: 'Neural Networks, Deep Learning, LLMs, Transformer Architecture, SaaS & Mechanical Engineering.',
     accent: 'cyan' as const,
-  },
-  {
-    title: 'Freelance Services',
-    text: 'Responsive Web Dev, Technical Research, Reports, Canva/Slides Decks, Video Editing & CRM Setup.',
-    accent: 'violet' as const,
   },
   {
     title: 'Open-Source Goal',
@@ -92,7 +100,7 @@ export const SKILLS: SkillItem[] = [
   {
     name: 'React & TypeScript',
     category: 'Web Development',
-    desc: 'Used with Tailwind CSS for responsive freelance sites, Stressora, and Proto Physics.',
+    desc: 'Used with Tailwind CSS for responsive web applications, Stressora, and Proto Physics.',
   },
   {
     name: 'Tailwind CSS',
@@ -106,23 +114,23 @@ export const SKILLS: SkillItem[] = [
   },
   {
     name: 'Julius AI',
-    category: 'Freelance AI',
+    category: 'AI Tools',
     desc: 'AI-powered data analysis, visualization, and structured insights for technical reports.',
   },
   {
     name: 'Copy.ai',
-    category: 'Freelance AI',
-    desc: 'Automated web copy, product messaging, and campaign workflows for freelance clients.',
+    category: 'AI Tools',
+    desc: 'Automated web copy, product messaging, and content workflows for digital projects.',
   },
   {
     name: 'Perplexity AI',
-    category: 'Freelance AI',
+    category: 'AI Tools',
     desc: 'Cited literature discovery and rapid fact-checking for AI/ML and market briefs.',
   },
   {
     name: 'Gamma AI',
-    category: 'Freelance AI',
-    desc: 'Interactive pitch decks and clean client presentations paired with Canva and Slides.',
+    category: 'AI Tools',
+    desc: 'Interactive decks and clean visual presentations paired with Canva and Slides.',
   },
   {
     name: 'Google AI Studio',
@@ -192,13 +200,13 @@ export const AI_PLATFORMS: PlatformItem[] = [
   {
     name: 'Copy.ai',
     vendor: 'Content & GTM',
-    desc: 'Automated web copy, product messaging, and campaign workflows for freelance projects.',
+    desc: 'Automated web copy, product messaging, and content workflows for digital projects.',
     accent: 'magenta',
   },
   {
     name: 'Gamma AI',
     vendor: 'Decks & Docs',
-    desc: 'Interactive pitch decks and clean presentations paired with Canva and Slides.',
+    desc: 'Interactive decks and clean visual presentations paired with Canva and Slides.',
     accent: 'cyan',
   },
   {
@@ -274,40 +282,6 @@ export const PROJECTS: ProjectItem[] = [
   },
 ];
 
-export const SANDBOX_PRESETS: SandboxPreset[] = [
-  {
-    id: 'detective',
-    label: 'Digital Detective',
-    file: 'digital_detective_missions.js',
-    code: `// Digital Detective (Completed: Missions 00–08)
-const missions = Array.from({ length: 9 }, (_, i) => \`Mission 0\${i}\`);
-console.log("Initializing Digital Detective CLI...");
-console.log("Completed:", missions.join(" -> "));
-console.log("Stack: Python | Bash | Git | GitHub");`,
-  },
-  {
-    id: 'physics',
-    label: 'Proto Physics',
-    file: 'proto_physics_kinematics.js',
-    code: `// Proto Physics Concept — Projectile Range Calculator
-const v0 = 24; // m/s
-const angleDeg = 45;
-const g = 9.81;
-const range = (v0 * v0 * Math.sin((2 * angleDeg * Math.PI) / 180)) / g;
-console.log("Launch Velocity:", v0, "m/s at", angleDeg + "deg");
-console.log("Computed Range:", range.toFixed(2), "meters");`,
-  },
-  {
-    id: 'analyzer',
-    label: 'Repo Analyzer',
-    file: 'github_repo_analyzer.js',
-    code: `// GitHub Repository Analyzer Concept
-const repo = { name: "charan-ai-lab", Python: 64, TypeScript: 28, CSS: 8 };
-console.log("Inspecting repository:", repo.name);
-console.log("Language Mix -> Python:", repo.Python + "% | TS:", repo.TypeScript + "%");`,
-  },
-];
-
 export const INITIAL_ENDORSEMENTS: EndorsementItem[] = [
   {
     id: 'slot-peer',
@@ -318,16 +292,6 @@ export const INITIAL_ENDORSEMENTS: EndorsementItem[] = [
     author: 'CSE & AI/ML Peer',
     sublabel: 'Awaiting first peer note',
     accent: 'cyan',
-  },
-  {
-    id: 'slot-client',
-    slotLabel: 'Client Slot · Open',
-    quote:
-      'Reserved for early-stage founders and clients following delivery of responsive websites, technical reports, pitch decks, or CRM setups.',
-    initials: 'FC',
-    author: 'Freelance Client',
-    sublabel: 'Ready for first engagement',
-    accent: 'violet',
   },
   {
     id: 'slot-oss',

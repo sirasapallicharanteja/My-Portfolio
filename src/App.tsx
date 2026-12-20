@@ -1,23 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import ThreeWorldCanvas from './components/ThreeWorldCanvas';
 import CustomCursor from './components/CustomCursor';
 import LoaderHud from './components/LoaderHud';
+import IntroSplash from './components/IntroSplash';
 import Navbar from './components/Navbar';
 import DeckControls from './components/DeckControls';
 import PortfolioSlide from './components/slides/PortfolioSlide';
 import SkillsSlide from './components/slides/SkillsSlide';
 import ProjectsSlide from './components/slides/ProjectsSlide';
 import ProjectModal from './components/slides/ProjectModal';
-import SandboxSlide from './components/slides/SandboxSlide';
 import EndorsementsSlide from './components/slides/EndorsementsSlide';
 import ContactSlide from './components/slides/ContactSlide';
-import { SLIDES, type ProjectItem } from './data/portfolioData';
+import ResumeSlide from './components/slides/ResumeSlide';
+import { PROJECTS, SKILLS, SLIDES, type ProjectItem } from './data/portfolioData';
 import type { OrbitCardItem } from './three/orbitWorld';
+import { useGithubPortfolio } from './hooks/useGithubPortfolio';
+import { mergeProjectsWithGithub, mergeSkillsWithGithub } from './utils/githubMerge';
 
 export default function App() {
   const [activeSlide, setActiveSlide] = useState(0);
   const [worldReady, setWorldReady] = useState(false);
+  const [introDone, setIntroDone] = useState(false);
   const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null);
   const [selectedOrbitItem, setSelectedOrbitItem] = useState<OrbitCardItem | null>(null);
   const [exploreMode, setExploreMode] = useState(false);
@@ -32,6 +36,17 @@ export default function App() {
   });
 
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const githubSync = useGithubPortfolio();
+
+  const mergedProjects = useMemo(
+    () => mergeProjectsWithGithub(PROJECTS, githubSync.data?.repositories ?? []),
+    [githubSync.data?.repositories]
+  );
+
+  const mergedSkills = useMemo(
+    () => mergeSkillsWithGithub(SKILLS, githubSync.data?.skills ?? []),
+    [githubSync.data?.skills]
+  );
 
   const selectSlide = useCallback((index: number) => {
     const clamped = Math.max(0, Math.min(SLIDES.length - 1, index));
@@ -46,7 +61,7 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (selectedProject) return;
+      if (!introDone || selectedProject) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
@@ -66,7 +81,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeSlide, exploreMode, selectedOrbitItem, selectedProject, selectSlide]);
+  }, [activeSlide, exploreMode, introDone, selectedOrbitItem, selectedProject, selectSlide]);
 
   const handleVrSupport = useCallback((supported: boolean, enterVr: (() => void) | null) => {
     setVrState({ supported, enterVr });
@@ -74,7 +89,8 @@ export default function App() {
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-void text-ink-primary">
-      <LoaderHud ready={worldReady} />
+      {!introDone && <IntroSplash onComplete={() => setIntroDone(true)} />}
+      {introDone && !worldReady && <LoaderHud ready={worldReady} />}
       <CustomCursor />
 
       <ThreeWorldCanvas
@@ -162,12 +178,36 @@ export default function App() {
             transform: `translate3d(-${activeSlide * 100}vw, 0, 0)`,
           }}
         >
-          <PortfolioSlide onNavigateContact={() => selectSlide(5)} />
-          <SkillsSlide />
-          <ProjectsSlide onInspectProject={setSelectedProject} />
-          <SandboxSlide />
+          <PortfolioSlide
+            onNavigateContact={() => selectSlide(4)}
+            onNavigateProjects={() => selectSlide(2)}
+            onNavigateResume={() => selectSlide(5)}
+            repoCount={githubSync.data?.repositories.length ?? 0}
+            liveDemoCount={
+              githubSync.data?.repositories.filter((r) => Boolean(r.liveUrl)).length ?? 0
+            }
+            languageCount={
+              githubSync.data?.skills.filter((s) => s.kind === 'language').length ?? 0
+            }
+          />
+          <SkillsSlide
+            skills={mergedSkills}
+            syncedAt={githubSync.data?.syncedAt ?? null}
+            refreshing={githubSync.refreshing}
+            onRefreshGithub={githubSync.refresh}
+          />
+          <ProjectsSlide
+            projects={mergedProjects}
+            onInspectProject={setSelectedProject}
+            syncedAt={githubSync.data?.syncedAt ?? null}
+            loading={githubSync.loading}
+            refreshing={githubSync.refreshing}
+            syncError={githubSync.error}
+            onRefreshGithub={githubSync.refresh}
+          />
           <EndorsementsSlide />
           <ContactSlide />
+          <ResumeSlide />
         </div>
       </main>
 

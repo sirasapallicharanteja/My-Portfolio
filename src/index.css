@@ -53,20 +53,32 @@
 }
 
 .film-grain {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 0);
-  background-size: 24px 24px;
+  background-image:
+    radial-gradient(ellipse at center, transparent 42%, rgba(5, 5, 14, 0.56) 100%),
+    radial-gradient(rgba(255, 255, 255, 0.032) 1px, transparent 0);
+  background-size: 100% 100%, 24px 24px;
 }
 
 .glass-panel {
-  background: linear-gradient(155deg, rgba(16, 19, 36, 0.88) 0%, rgba(10, 12, 24, 0.84) 100%);
-  border: 1px solid rgba(0, 240, 255, 0.2);
-  box-shadow: 0 0 28px rgba(138, 43, 226, 0.14);
-  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  background: linear-gradient(155deg, rgba(20, 24, 48, 0.88) 0%, rgba(10, 12, 26, 0.86) 60%, rgba(14, 11, 30, 0.88) 100%);
+  border: 1px solid rgba(0, 240, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 14px 40px rgba(0, 0, 0, 0.42),
+    0 0 28px rgba(138, 43, 226, 0.16);
+  transition:
+    border-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .glass-panel:hover {
-  border-color: rgba(0, 240, 255, 0.5);
-  box-shadow: 0 0 36px rgba(0, 240, 255, 0.18);
+  border-color: rgba(0, 240, 255, 0.56);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 18px 48px rgba(0, 0, 0, 0.48),
+    0 0 38px rgba(0, 240, 255, 0.22),
+    0 0 24px rgba(255, 46, 147, 0.14);
 }
 
 @keyframes neonFlow {
@@ -80,13 +92,13 @@
 }
 
 .hero-vibrant-text {
-  background: linear-gradient(90deg, #00F0FF 0%, #8A2BE2 35%, #FF2E93 70%, #00F0FF 100%);
-  background-size: 220% auto;
+  background: linear-gradient(90deg, #00F0FF 0%, #60A5FA 24%, #A855F7 50%, #FF2E93 76%, #00F0FF 100%);
+  background-size: 240% auto;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: neonFlow 6s ease infinite;
-  filter: drop-shadow(0 0 24px rgba(0, 240, 255, 0.25));
+  animation: neonFlow 5.5s ease infinite;
+  filter: drop-shadow(0 0 30px rgba(0, 240, 255, 0.32));
 }
 
 .hero-letter {
@@ -96,8 +108,101 @@
 }
 
 .hero-letter:hover {
-  transform: translateY(-10px) scale(1.12) rotate(-3deg);
-  filter: drop-shadow(0 0 18px rgba(255, 46, 147, 0.75));
+  transform: translateY(-11px) scale(1.13) rotate(-3deg);
+  filter: drop-shadow(0 0 22px rgba(255, 46, 147, 0.85));
+}
+
+@keyframes shimmerSweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+.btn-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.38), transparent);
+  transform: translateX(-120%) skewX(-18deg);
+  animation: shimmerSweep 4.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.hero-aura {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 240, 255, 0.18) 0%,
+    rgba(138, 43, 226, 0.16) 40%,
+    rgba(255, 46, 147, 0.08) 65%,
+    transparent 80%
+  );
+}
+
+/* Cinematic entrance splash utilities */
+.intro-backdrop {
+  background:
+    radial-gradient(ellipse 75% 58% at 50% 48%, rgba(28, 22, 68, 0.92) 0%, rgba(10, 10, 24, 0.98) 54%, #05050A 100%);
+}
+
+.intro-core-glow {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 240, 255, 0.22) 0%,
+    rgba(138, 43, 226, 0.22) 38%,
+    rgba(255, 46, 147, 0.1) 64%,
+    transparent 80%
+  );
+}
+
+.intro-grid-floor {
+  background-image:
+    linear-gradient(rgba(0, 240, 255, 0.18) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(138, 43, 226, 0.16) 1px, transparent 1px);
+  background-size: 56px 56px;
+  transform: perspective(640px) rotateX(68deg);
+  transform-origin: center bottom;
+  mask-image: radial-gradient(ellipse 68% 72% at 50% 100%, #000 10%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 68% 72% at 50% 100%, #000 10%, transparent 78%);
+}
+
+.intro-energy-ring {
+  border: 1px solid rgba(0, 240, 255, 0.28);
+  box-shadow:
+    inset 0 0 60px rgba(138, 43, 226, 0.14),
+    0 0 70px rgba(0, 240, 255, 0.12);
+}
+
+.intro-wordmark-glow {
+  filter:
+    drop-shadow(0 0 28px rgba(0, 240, 255, 0.34))
+    drop-shadow(0 0 54px rgba(138, 43, 226, 0.26))
+    drop-shadow(0 12px 34px rgba(0, 0, 0, 0.7));
+}
+
+.intro-letter {
+  background: linear-gradient(180deg, #FFFFFF 0%, #E7F7FF 48%, #7FE8FF 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.intro-sweep-letter {
+  background: linear-gradient(125deg, #00F0FF 0%, #FFFFFF 48%, #FF2E93 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter:
+    drop-shadow(0 0 22px rgba(0, 240, 255, 0.85))
+    drop-shadow(0 0 32px rgba(255, 46, 147, 0.45));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -109,5 +214,39 @@
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  @page {
+    size: letter;
+    margin: 0.4in;
+  }
+  html,
+  body,
+  #root {
+    background: #ffffff !important;
+    color: #111827 !important;
+    height: auto !important;
+    width: auto !important;
+    overflow: visible !important;
+  }
+  body * {
+    visibility: hidden;
+  }
+  #printable-resume-sheet,
+  #printable-resume-sheet * {
+    visibility: visible;
+  }
+  #printable-resume-sheet {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
   }
 }

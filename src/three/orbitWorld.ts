@@ -74,7 +74,7 @@ function createSolarNameplateTexture(maxAnisotropy: number): THREE.CanvasTexture
     ctx.font = '600 26px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('AI & ML DEVELOPER · RESEARCHER · FREELANCER', w / 2, 92, w - 120);
+    ctx.fillText('AI & ML DEVELOPER · RESEARCHER · STUDENT', w / 2, 92, w - 120);
 
     // Dynamically size full name so all letters (including C and A) have generous margin
     let fontSize = 96;
@@ -337,7 +337,7 @@ export function buildOrbitingUniverse(
       id: 'orbit-work-web',
       kind: 'Work',
       title: 'Responsive Web Dev',
-      subtitle: 'Freelance Delivery',
+      subtitle: 'Web Development',
       description:
         'Modern React, TypeScript, and Tailwind CSS websites tailored for startups and creators.',
       accentHex: '#FF2E93',

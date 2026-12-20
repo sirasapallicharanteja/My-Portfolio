@@ -65,12 +65,40 @@ export function createCyberGridTexture(maxAnisotropy: number): THREE.CanvasTextu
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    ctx.fillStyle = '#06060d';
+    // Deep indigo-obsidian base instead of flat black
+    const baseGrad = ctx.createRadialGradient(
+      size / 2,
+      size / 2,
+      size * 0.05,
+      size / 2,
+      size / 2,
+      size * 0.7
+    );
+    baseGrad.addColorStop(0, '#090b1a');
+    baseGrad.addColorStop(1, '#05050d');
+    ctx.fillStyle = baseGrad;
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle square grid
-    ctx.strokeStyle = 'rgba(0, 240, 255, 0.14)';
-    ctx.lineWidth = 1.5;
+    // Subtle micro-grid
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+    ctx.lineWidth = 1;
+    const microStep = size / 32;
+    for (let i = 0; i <= 32; i++) {
+      const pos = i * microStep;
+      ctx.beginPath();
+      ctx.moveTo(pos, 0);
+      ctx.lineTo(pos, size);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(0, pos);
+      ctx.lineTo(size, pos);
+      ctx.stroke();
+    }
+
+    // Crisp primary square grid
+    ctx.strokeStyle = 'rgba(0, 240, 255, 0.19)';
+    ctx.lineWidth = 1.6;
     const step = size / 16;
     for (let i = 0; i <= 16; i++) {
       const pos = i * step;
@@ -85,9 +113,9 @@ export function createCyberGridTexture(maxAnisotropy: number): THREE.CanvasTextu
       ctx.stroke();
     }
 
-    // Brighter major quadrant lines
-    ctx.strokeStyle = 'rgba(138, 43, 226, 0.28)';
-    ctx.lineWidth = 2.5;
+    // Major quadrant violet-cyan lines
+    ctx.strokeStyle = 'rgba(138, 43, 226, 0.36)';
+    ctx.lineWidth = 2.6;
     for (let i = 0; i <= 4; i++) {
       const pos = i * (size / 4);
       ctx.beginPath();
@@ -101,12 +129,21 @@ export function createCyberGridTexture(maxAnisotropy: number): THREE.CanvasTextu
       ctx.stroke();
     }
 
-    // Node intersections
-    ctx.fillStyle = 'rgba(0, 240, 255, 0.45)';
+    // Subtle glowing intersection crosshairs
     for (let x = 0; x <= size; x += size / 4) {
       for (let y = 0; y <= size; y += size / 4) {
+        const glow = ctx.createRadialGradient(x, y, 1, x, y, 16);
+        glow.addColorStop(0, 'rgba(0, 240, 255, 0.72)');
+        glow.addColorStop(0.4, 'rgba(138, 43, 226, 0.25)');
+        glow.addColorStop(1, 'rgba(0, 240, 255, 0)');
+        ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+        ctx.arc(x, y, 16, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(224, 247, 255, 0.9)';
+        ctx.beginPath();
+        ctx.arc(x, y, 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -115,9 +152,38 @@ export function createCyberGridTexture(maxAnisotropy: number): THREE.CanvasTextu
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(16, 16);
+  texture.repeat.set(14, 14);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = maxAnisotropy;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export function createSoftGlowTexture(innerRgba: string, midRgba: string): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const grad = ctx.createRadialGradient(
+      size / 2,
+      size / 2,
+      0,
+      size / 2,
+      size / 2,
+      size / 2
+    );
+    grad.addColorStop(0, innerRgba);
+    grad.addColorStop(0.42, midRgba);
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
   return texture;
 }

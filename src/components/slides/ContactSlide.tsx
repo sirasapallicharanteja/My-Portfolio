@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, ExternalLink, Mail } from 'lucide-react';
+import { Check, Copy, ExternalLink, Github, Mail } from 'lucide-react';
 import { PROFILE } from '../../data/portfolioData';
 
 export default function ContactSlide() {
@@ -23,7 +23,7 @@ export default function ContactSlide() {
             <span className="hero-vibrant-text">Contact</span>
           </h2>
           <p className="font-mono text-xs tracking-wider uppercase text-ink-muted">
-            Direct Channels · Freelance &amp; Collaborations
+            Direct Channels · Open Source &amp; Collaborations
           </p>
         </div>
 
@@ -35,20 +35,30 @@ export default function ContactSlide() {
               Reach out directly for responsive web development, AI/ML research, presentations, or startup collaborations.
             </p>
 
-            <div className="flex flex-wrap items-center justify-center gap-4 pt-1">
+            <div className="flex flex-wrap items-center justify-center gap-3.5 pt-1">
               <a
                 href={`mailto:${PROFILE.email}`}
-                className="hoverable inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full border border-neon-cyan/60 bg-neon-cyan/15 font-mono text-sm font-semibold text-neon-cyan hover:bg-neon-cyan hover:text-void hover:shadow-[0_0_26px_rgba(0,240,255,0.6)] transition-all whitespace-nowrap shrink-0"
+                className="hoverable btn-shimmer inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full bg-gradient-to-r from-neon-cyan via-[#60A5FA] to-neon-violet font-mono text-sm font-bold text-void hover:shadow-[0_0_26px_rgba(0,240,255,0.6)] hover:-translate-y-0.5 transition-all whitespace-nowrap shrink-0"
               >
                 <Mail className="w-[18px] h-[18px]" aria-hidden="true" />
                 <span>Email</span>
               </a>
 
               <a
+                href={PROFILE.github}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hoverable inline-flex items-center gap-2.5 px-6 py-3.5 rounded-full border border-neon-cyan/50 bg-neon-cyan/10 font-mono text-sm font-semibold text-neon-cyan hover:bg-neon-cyan hover:text-void hover:shadow-[0_0_24px_rgba(0,240,255,0.45)] hover:-translate-y-0.5 transition-all whitespace-nowrap shrink-0"
+              >
+                <Github className="w-[18px] h-[18px]" aria-hidden="true" />
+                <span>GitHub</span>
+              </a>
+
+              <a
                 href={PROFILE.linkedin}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hoverable inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full border border-neon-magenta/60 bg-neon-magenta/15 font-mono text-sm font-semibold text-ink-primary hover:bg-neon-magenta/30 hover:border-neon-magenta hover:shadow-[0_0_26px_rgba(255,46,147,0.5)] transition-all whitespace-nowrap shrink-0"
+                className="hoverable inline-flex items-center gap-2.5 px-6 py-3.5 rounded-full border border-neon-magenta/60 bg-neon-magenta/15 font-mono text-sm font-semibold text-ink-primary hover:bg-neon-magenta/30 hover:border-neon-magenta hover:shadow-[0_0_26px_rgba(255,46,147,0.5)] hover:-translate-y-0.5 transition-all whitespace-nowrap shrink-0"
               >
                 <ExternalLink className="w-[18px] h-[18px]" aria-hidden="true" />
                 <span>LinkedIn</span>
