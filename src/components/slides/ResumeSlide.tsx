@@ -672,10 +672,6 @@ export default function ResumeSlide() {
             </div>
           </article>
         </div>
-
-        <p className="text-center font-mono text-[11px] text-ink-muted print:hidden">
-          US Letter · Selectable ATS text · Black, white &amp; navy · Edit any field above and re-export anytime
-        </p>
       </div>
     </section>
   );

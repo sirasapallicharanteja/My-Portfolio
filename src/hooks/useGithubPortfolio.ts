@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GithubPortfolioResponse } from '../types/github';
 
 const STORAGE_CACHE_KEY = 'charan-portfolio-github-cache-v1';
-const CLIENT_POLL_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
+const CLIENT_POLL_INTERVAL_MS = 60 * 1000; // 60 seconds (server uses zero-cost GitHub ETag checks)
 
 function readLocalCache(): GithubPortfolioResponse | null {
   try {
@@ -104,12 +104,17 @@ export function useGithubPortfolio(): GithubSyncState {
         fetchPortfolio(false);
       }
     };
+    const onWindowFocus = () => {
+      fetchPortfolio(false);
+    };
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', onWindowFocus);
 
     return () => {
       activeControllerRef.current?.abort();
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', onWindowFocus);
     };
   }, [fetchPortfolio]);
 

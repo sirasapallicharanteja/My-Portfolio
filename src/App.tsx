@@ -192,12 +192,14 @@ export default function App() {
           />
           <SkillsSlide
             skills={mergedSkills}
+            ghSkills={githubSync.data?.skills ?? []}
             syncedAt={githubSync.data?.syncedAt ?? null}
             refreshing={githubSync.refreshing}
             onRefreshGithub={githubSync.refresh}
           />
           <ProjectsSlide
             projects={mergedProjects}
+            activity={githubSync.data?.activity ?? null}
             onInspectProject={setSelectedProject}
             syncedAt={githubSync.data?.syncedAt ?? null}
             loading={githubSync.loading}

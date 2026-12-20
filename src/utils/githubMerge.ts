@@ -109,6 +109,8 @@ export function mergeProjectsWithGithub(
     return {
       ...curated,
       source: 'github',
+      repoName: match.name,
+      categoryTag: match.category,
       repoUrl: isSafeExternalUrl(match.repoUrl) ? match.repoUrl : undefined,
       liveUrl: isSafeExternalUrl(match.liveUrl) ? match.liveUrl : null,
       liveProvider: match.liveUrl ? match.liveProvider : null,
@@ -118,10 +120,11 @@ export function mergeProjectsWithGithub(
       stars: match.stars,
       forks: match.forks,
       isFork: match.isFork,
+      createdAt: match.createdAt,
       updatedAt: match.updatedAt,
       pushedAt: match.pushedAt,
       latestCommit: match.latestCommit,
-      summary: match.description ? `${curated.summary}` : curated.summary,
+      summary: match.description || curated.summary,
     };
   });
 
@@ -148,6 +151,8 @@ export function mergeProjectsWithGithub(
     focus: buildFocusLine(repo),
     accent: ACCENT_CYCLE[idx % ACCENT_CYCLE.length],
     source: 'github',
+    repoName: repo.name,
+    categoryTag: repo.category,
     repoUrl: isSafeExternalUrl(repo.repoUrl) ? repo.repoUrl : undefined,
     liveUrl: isSafeExternalUrl(repo.liveUrl) ? repo.liveUrl : null,
     liveProvider: repo.liveUrl ? repo.liveProvider : null,
@@ -157,6 +162,7 @@ export function mergeProjectsWithGithub(
     stars: repo.stars,
     forks: repo.forks,
     isFork: repo.isFork,
+    createdAt: repo.createdAt,
     updatedAt: repo.updatedAt,
     pushedAt: repo.pushedAt,
     latestCommit: repo.latestCommit,
@@ -197,8 +203,9 @@ export function mergeSkillsWithGithub(
     matchedNames.add(match.name.toLowerCase());
     return {
       ...skill,
-      source: 'github',
+      source: 'curated', // Keep manually verified skills explicitly separate
       kind: match.kind,
+      skillGroup: match.skillGroup,
       repoCount: match.repoCount,
       totalBytes: match.totalBytes,
       repositories: match.repositories,
@@ -207,7 +214,7 @@ export function mergeSkillsWithGithub(
 
   const newlyDetected: SkillItem[] = ghSkills
     .filter((g) => !matchedNames.has(g.name.toLowerCase()))
-    .slice(0, 10)
+    .slice(0, 12)
     .map((g) => {
       const repoLabel =
         g.repoCount === 1
@@ -218,10 +225,11 @@ export function mergeSkillsWithGithub(
 
       return {
         name: g.name,
-        category: g.kind === 'language' ? 'GitHub · Language' : 'GitHub · Topic',
-        desc: `Detected automatically across ${repoLabel}. Tracked directly from public GitHub activity without inflating proficiency.`,
+        category: g.skillGroup,
+        desc: `Detected automatically across ${repoLabel}. Tracked from public GitHub activity without exaggerating expertise.`,
         source: 'github',
         kind: g.kind,
+        skillGroup: g.skillGroup,
         repoCount: g.repoCount,
         totalBytes: g.totalBytes,
         repositories: g.repositories,

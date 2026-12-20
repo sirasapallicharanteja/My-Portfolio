@@ -1,4 +1,9 @@
-import type { GithubCommitInfo, LiveProvider } from '../types/github';
+import type {
+  GithubCommitInfo,
+  LiveProvider,
+  ProjectCategory,
+  SkillGroup,
+} from '../types/github';
 
 export interface SkillItem {
   name: string;
@@ -6,6 +11,7 @@ export interface SkillItem {
   desc: string;
   source?: 'curated' | 'github';
   kind?: 'language' | 'topic';
+  skillGroup?: SkillGroup;
   repoCount?: number;
   totalBytes?: number;
   repositories?: string[];
@@ -27,6 +33,8 @@ export interface ProjectItem {
   focus: string;
   accent: 'cyan' | 'violet' | 'magenta';
   source?: 'curated' | 'github';
+  repoName?: string;
+  categoryTag?: ProjectCategory;
   repoUrl?: string;
   liveUrl?: string | null;
   liveProvider?: LiveProvider | null;
@@ -36,6 +44,7 @@ export interface ProjectItem {
   stars?: number;
   forks?: number;
   isFork?: boolean;
+  createdAt?: string;
   updatedAt?: string;
   pushedAt?: string;
   latestCommit?: GithubCommitInfo | null;

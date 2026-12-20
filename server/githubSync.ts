@@ -1,17 +1,23 @@
 import crypto from 'crypto';
 import type {
+  GithubActivityEvent,
+  GithubActivitySummary,
   GithubCommitInfo,
+  GithubLanguageStat,
   GithubPortfolioResponse,
   GithubProfileInfo,
+  GithubReadmeResponse,
   GithubRepoRecord,
   GithubSkillRecord,
   LiveProvider,
+  ProjectCategory,
+  SkillGroup,
 } from '../src/types/github.js';
 
 const DEFAULT_GITHUB_USERNAME = 'sirasapallicharanteja';
-const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-const BACKGROUND_SYNC_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
-const MIN_MANUAL_REFRESH_COOLDOWN_MS = 15 * 1000; // 15 seconds
+const CACHE_TTL_MS = 60 * 1000; // 60 seconds (ETag 304 checks cost zero quota)
+const BACKGROUND_SYNC_INTERVAL_MS = 90 * 1000; // 90 seconds
+const MIN_MANUAL_REFRESH_COOLDOWN_MS = 10 * 1000; // 10 seconds
 const REQUEST_TIMEOUT_MS = 10 * 1000;
 const MAX_UNAUTH_DETAIL_REPOS = 12;
 
@@ -23,6 +29,12 @@ interface RepoDetailCacheEntry {
   languageBytes: Record<string, number>;
   latestCommit: GithubCommitInfo | null;
   deploymentLiveUrl: string | null;
+}
+
+interface ReadmeCacheEntry {
+  pushedAt: string;
+  plainText: string;
+  response: GithubReadmeResponse;
 }
 
 interface RawGithubUser {
@@ -78,6 +90,27 @@ interface RawGithubDeploymentStatus {
   target_url?: string | null;
 }
 
+interface RawGithubReadme {
+  content?: string;
+  encoding?: string;
+  html_url?: string;
+}
+
+interface RawGithubEvent {
+  id?: string;
+  type?: string;
+  created_at?: string;
+  repo?: { name?: string };
+  payload?: {
+    action?: string;
+    ref?: string;
+    ref_type?: string;
+    commits?: Array<{ message?: string }>;
+    pull_request?: { title?: string };
+    release?: { tag_name?: string; name?: string };
+  };
+}
+
 export function getGithubUsername(): string {
   const configured = (process.env.GITHUB_USERNAME || DEFAULT_GITHUB_USERNAME).trim();
   if (/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(configured)) {
@@ -113,7 +146,6 @@ function normalizeCandidateHomepage(rawUrl: string | null | undefined): string |
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
 
-  // Handle homepage values saved without protocol (e.g., "my-app.vercel.app")
   const candidate =
     trimmed.startsWith('http://') || trimmed.startsWith('https://')
       ? trimmed
@@ -124,7 +156,6 @@ function normalizeCandidateHomepage(rawUrl: string | null | undefined): string |
   if (!isSafeHttpUrl(candidate)) return null;
   try {
     const parsed = new URL(candidate);
-    // Do not treat the GitHub repository URL itself as a live website deployment
     if (parsed.hostname.toLowerCase() === 'github.com') return null;
     return parsed.toString();
   } catch {
@@ -186,9 +217,17 @@ function formatTopicLabel(topic: string): string {
     django: 'Django',
     pytorch: 'PyTorch',
     tensorflow: 'TensorFlow',
+    pandas: 'Pandas',
+    numpy: 'NumPy',
+    scikit: 'scikit-learn',
+    'scikit-learn': 'scikit-learn',
+    opencv: 'OpenCV',
+    yolo: 'YOLO',
     vercel: 'Vercel',
     netlify: 'Netlify',
     docker: 'Docker',
+    git: 'Git',
+    github: 'GitHub',
     postgresql: 'PostgreSQL',
     mongodb: 'MongoDB',
     firebase: 'Firebase',
@@ -196,6 +235,8 @@ function formatTopicLabel(topic: string): string {
     machinelearning: 'Machine Learning',
     'machine-learning': 'Machine Learning',
     'deep-learning': 'Deep Learning',
+    'data-analysis': 'Data Analysis',
+    'data-science': 'Data Science',
     'web-development': 'Web Development',
     'github-pages': 'GitHub Pages',
   };
@@ -206,6 +247,220 @@ function formatTopicLabel(topic: string): string {
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
+}
+
+/**
+ * Classifies a detected GitHub skill into one of the five honest technical groups.
+ */
+function classifySkillGroup(name: string, kind: 'language' | 'topic'): SkillGroup {
+  const n = name.trim().toLowerCase();
+
+  if (kind === 'language') {
+    if (['html', 'css', 'scss', 'sass', 'less', 'vue', 'svelte', 'astro'].includes(n)) {
+      return 'Frontend Development';
+    }
+    if (['jupyter notebook', 'r', 'matlab', 'julia'].includes(n)) {
+      return 'AI and Machine Learning';
+    }
+    if (['shell', 'bash', 'dockerfile', 'makefile', 'powershell', 'nix', 'yaml'].includes(n)) {
+      return 'Developer Tools';
+    }
+    if (['sql', 'plpgsql'].includes(n)) {
+      return 'Backend Development';
+    }
+    return 'Programming Languages';
+  }
+
+  if (
+    /^(ai|ml|llm|llms|nlp|rag|yolo|opencv|pytorch|tensorflow|keras|transformers|machine learning|deep learning|data science|data analysis|computer vision|pandas|numpy|scikit|langgraph|langchain|research|neural|prompt)/.test(
+      n
+    )
+  ) {
+    return 'AI and Machine Learning';
+  }
+
+  if (
+    /^(react|next|vue|svelte|angular|tailwind|css|html|frontend|web|ui|ux|three|webgl|vite|animation|portfolio|responsive)/.test(
+      n
+    )
+  ) {
+    return 'Frontend Development';
+  }
+
+  if (
+    /^(node|express|fastapi|flask|django|backend|api|rest|graphql|postgres|mysql|sqlite|mongo|redis|firebase|supabase|database|server|auth)/.test(
+      n
+    )
+  ) {
+    return 'Backend Development';
+  }
+
+  return 'Developer Tools';
+}
+
+/**
+ * Evidence-only project classifier based strictly on real repo name, topics,
+ * description, language bytes, fork flag, and (when cached) plain-text README.
+ */
+function classifyProjectCategory(params: {
+  name: string;
+  description: string | null;
+  topics: string[];
+  languages: string[];
+  primaryLanguage: string | null;
+  isFork: boolean;
+  readmeText?: string;
+}): ProjectCategory {
+  const nameAndTopics = `${params.name} ${params.topics.join(' ')}`.toLowerCase();
+  const text = `${nameAndTopics} ${params.description ?? ''} ${(params.readmeText ?? '').slice(0, 1400)}`.toLowerCase();
+  const langs = new Set(
+    [...params.languages, params.primaryLanguage ?? ''].map((l) => l.toLowerCase()).filter(Boolean)
+  );
+
+  // Strong primary signals from the repository name and explicit topics first
+  if (
+    /\b(portfolio|personal[-_ ]site|website|web[-_ ]app|frontend|landing[-_ ]page)\b/.test(
+      nameAndTopics
+    )
+  ) {
+    return 'Web Development';
+  }
+
+  const mlPattern =
+    /\b(machine[-_ ]learning|deep[-_ ]learning|yolo|object[-_ ]detection|classifier|classification|regression|sklearn|scikit-learn|pytorch|tensorflow|keras|neural[-_ ]network|computer[-_ ]vision|opencv)\b/;
+  const aiPattern =
+    /\b(llm|llms|rag|transformer|transformers|genai|gemini|openai|anthropic|agent|agents|langchain|langgraph|prompt[-_ ]engineering|artificial[-_ ]intelligence|ai[-_ ]pipeline|chatbot)\b/;
+  const dataPattern =
+    /\b(data[-_ ]analysis|data[-_ ]science|dataset|analytics|pandas|numpy|matplotlib|seaborn|eda|visualization|notebook|jupyter)\b/;
+  const researchPattern =
+    /\b(research|paper|survey|benchmark|experiment|quantitative|study|analysis|annotation)\b/;
+  const openSourcePattern =
+    /\b(open[-_ ]source|awesome|community|contributions?|docs?|learning|wall)\b/;
+
+  if (mlPattern.test(nameAndTopics)) {
+    return 'Machine Learning';
+  }
+  if (aiPattern.test(nameAndTopics)) {
+    return 'Artificial Intelligence';
+  }
+  if (dataPattern.test(nameAndTopics)) {
+    return 'Data Analysis';
+  }
+  if (researchPattern.test(nameAndTopics)) {
+    return 'Research';
+  }
+  if (params.isFork && openSourcePattern.test(nameAndTopics)) {
+    return 'Open Source';
+  }
+
+  // Secondary signals from repository description and cached README text
+  if (mlPattern.test(text)) {
+    return 'Machine Learning';
+  }
+
+  if (aiPattern.test(text)) {
+    return 'Artificial Intelligence';
+  }
+
+  if (dataPattern.test(text)) {
+    return 'Data Analysis';
+  }
+
+  if (params.isFork && openSourcePattern.test(text)) {
+    return 'Open Source';
+  }
+
+  const webLangs = ['html', 'css', 'typescript', 'javascript', 'vue', 'svelte', 'astro'];
+  const hasWebLang = webLangs.some((l) => langs.has(l));
+  if (
+    hasWebLang ||
+    /\b(portfolio|website|web[-_ ]app|frontend|react|nextjs|next\.js|tailwind|vite|landing|vercel|netlify)\b/.test(
+      text
+    )
+  ) {
+    return 'Web Development';
+  }
+
+  if (langs.has('python')) {
+    return 'Python Projects';
+  }
+
+  if (params.isFork) {
+    return 'Open Source';
+  }
+
+  return 'Other Projects';
+}
+
+/**
+ * Strips raw HTML, markdown syntax, badges, and images to produce a clean,
+ * safe plain-text excerpt and short highlight bullets (never raw HTML).
+ */
+function parseReadmePlainText(markdown: string): {
+  title: string;
+  excerpt: string;
+  highlights: string[];
+  plainText: string;
+} {
+  const withoutComments = markdown.replace(/<!--[\s\S]*?-->/g, ' ');
+  const withoutCodeFences = withoutComments.replace(/```[\s\S]*?```/g, ' ');
+  const withoutHtml = withoutCodeFences.replace(/<[^>]+>/g, ' ');
+
+  const lines = withoutHtml.split(/\r?\n/);
+  let title = '';
+  const paragraphs: string[] = [];
+  const highlights: string[] = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    // Skip badge lines, pure images, horizontal rules, markdown tables
+    if (/^!\[.*\]\(.*\)$/.test(trimmed)) continue;
+    if (/^\[!\[/.test(trimmed)) continue;
+    if (/^[-*_]{3,}$/.test(trimmed)) continue;
+    if (/^\|.*\|$/.test(trimmed)) continue;
+
+    // Strip inline images, links -> label, emphasis, inline code
+    const cleanLine = trimmed
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/(\*\*|__|\*|_)/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!cleanLine) continue;
+
+    const headingMatch = cleanLine.match(/^#{1,6}\s+(.+)$/);
+    if (headingMatch) {
+      if (!title && trimmed.startsWith('# ')) {
+        title = headingMatch[1].trim().slice(0, 80);
+      }
+      continue;
+    }
+
+    const bulletMatch = cleanLine.match(/^[-*+]\s+(.+)$/);
+    if (bulletMatch) {
+      const bullet = bulletMatch[1].trim();
+      if (bullet.length >= 12 && highlights.length < 4) {
+        highlights.push(bullet.slice(0, 140));
+      }
+      continue;
+    }
+
+    if (cleanLine.length >= 24 && paragraphs.length < 3) {
+      paragraphs.push(cleanLine);
+    }
+  }
+
+  const joined = paragraphs.join(' ').trim();
+  const excerpt =
+    joined.length > 420
+      ? `${joined.slice(0, 420).replace(/\s+\S*$/, '').trim()}…`
+      : joined;
+  const plainText = [title, excerpt, ...highlights].filter(Boolean).join(' ');
+  return { title, excerpt, highlights, plainText };
 }
 
 function getGithubHeaders(): Record<string, string> {
@@ -232,23 +487,41 @@ class GithubFetchError extends Error {
 }
 
 let cachedResponse: GithubPortfolioResponse | null = null;
+let cachedReposEtag: string | null = null;
+let cachedRawRepos: RawGithubRepo[] | null = null;
+let cachedUserEtag: string | null = null;
+let cachedRawUser: RawGithubUser | null = null;
+let cachedEventsEtag: string | null = null;
+let cachedRawEvents: RawGithubEvent[] | null = null;
 let lastSuccessfulSyncMs = 0;
 let lastManualRefreshMs = 0;
 let inFlightSync: Promise<GithubPortfolioResponse> | null = null;
 let syncTimer: NodeJS.Timeout | null = null;
 const repoDetailCache = new Map<number, RepoDetailCacheEntry>();
+const readmeCache = new Map<number, ReadmeCacheEntry>();
 
 async function fetchGithubJson<T>(
-  apiPath: string
-): Promise<{ data: T; rateLimitRemaining: number | null }> {
+  apiPath: string,
+  options?: { etag?: string | null }
+): Promise<{
+  data: T | null;
+  notModified: boolean;
+  etag: string | null;
+  rateLimitRemaining: number | null;
+}> {
   const url = `https://api.github.com${apiPath}`;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
+    const headers = getGithubHeaders();
+    if (options?.etag) {
+      headers['If-None-Match'] = options.etag;
+    }
+
     const res = await fetch(url, {
       method: 'GET',
-      headers: getGithubHeaders(),
+      headers,
       signal: controller.signal,
     });
     const remainingHeader = res.headers.get('x-ratelimit-remaining');
@@ -256,6 +529,16 @@ async function fetchGithubJson<T>(
       remainingHeader !== null && /^\d+$/.test(remainingHeader)
         ? Number(remainingHeader)
         : null;
+    const etag = res.headers.get('etag');
+
+    if (res.status === 304) {
+      return {
+        data: null,
+        notModified: true,
+        etag: etag || options?.etag || null,
+        rateLimitRemaining,
+      };
+    }
 
     if (!res.ok) {
       let detail = `GitHub API returned status ${res.status}.`;
@@ -268,7 +551,7 @@ async function fetchGithubJson<T>(
     }
 
     const data = (await res.json()) as T;
-    return { data, rateLimitRemaining };
+    return { data, notModified: false, etag, rateLimitRemaining };
   } finally {
     clearTimeout(timeout);
   }
@@ -290,7 +573,6 @@ async function fetchDeploymentLiveUrl(
       return { url: null, rateLimitRemaining: remaining };
     }
 
-    // Check latest deployment statuses for real production URLs (Vercel/Netlify/GitHub Pages)
     for (const dep of depsRes.data.slice(0, 3)) {
       if (!dep.statuses_url || !dep.statuses_url.startsWith('https://api.github.com/')) {
         continue;
@@ -340,12 +622,17 @@ async function fetchRepoDetails(
 
   const encodedOwner = encodeURIComponent(owner);
   const encodedRepo = encodeURIComponent(repo.name);
-  let languageBytes: Record<string, number> = repo.language ? { [repo.language]: 1 } : {};
-  let latestCommit: GithubCommitInfo | null = null;
+  let languageBytes: Record<string, number> =
+    cached?.languageBytes && Object.keys(cached.languageBytes).length > 0
+      ? { ...cached.languageBytes }
+      : repo.language
+      ? { [repo.language]: 1 }
+      : {};
+  let latestCommit: GithubCommitInfo | null = cached?.latestCommit ?? null;
   let deploymentLiveUrl: string | null = cached?.deploymentLiveUrl ?? null;
 
   const canSpendDetailQuota =
-    hasToken || remainingRef.value === null || remainingRef.value > 12;
+    hasToken || remainingRef.value === null || remainingRef.value > 4;
 
   if (canSpendDetailQuota) {
     const tasks: Array<Promise<void>> = [];
@@ -422,6 +709,83 @@ async function fetchRepoDetails(
   return entry;
 }
 
+function mapRawEvents(events: RawGithubEvent[] | null): GithubActivityEvent[] {
+  if (!Array.isArray(events)) return [];
+  const mapped: GithubActivityEvent[] = [];
+
+  for (const ev of events) {
+    if (mapped.length >= 8) break;
+    const fullRepo = ev.repo?.name?.trim() || '';
+    const shortRepo = fullRepo.includes('/') ? fullRepo.split('/')[1] : fullRepo;
+    if (!shortRepo) continue;
+
+    const repoUrl = fullRepo
+      ? `https://github.com/${encodeURI(fullRepo)}`
+      : null;
+    const safeRepoUrl = isSafeHttpUrl(repoUrl) ? repoUrl : null;
+    const createdAt = ev.created_at || new Date().toISOString();
+
+    let type: GithubActivityEvent['type'] = 'Activity';
+    let summary = '';
+
+    switch (ev.type) {
+      case 'PushEvent': {
+        type = 'Push';
+        const count = ev.payload?.commits?.length ?? 0;
+        const msg = ev.payload?.commits?.[0]?.message?.split('\n')[0]?.trim();
+        summary = msg
+          ? `Pushed ${count > 1 ? `${count} commits: ` : ''}${msg.slice(0, 96)}`
+          : `Pushed updates to ${shortRepo}`;
+        break;
+      }
+      case 'CreateEvent': {
+        if (ev.payload?.ref_type === 'repository') {
+          type = 'New Repo';
+          summary = `Created repository ${shortRepo}`;
+        } else {
+          type = 'Branch';
+          summary = `Created ${ev.payload?.ref_type || 'branch'} ${ev.payload?.ref || ''}`.trim();
+        }
+        break;
+      }
+      case 'PullRequestEvent': {
+        type = 'Pull Request';
+        const action = ev.payload?.action || 'updated';
+        const title = ev.payload?.pull_request?.title?.trim();
+        summary = title ? `${action}: ${title.slice(0, 96)}` : `Pull request ${action}`;
+        break;
+      }
+      case 'ReleaseEvent': {
+        type = 'Release';
+        const tag = ev.payload?.release?.tag_name || ev.payload?.release?.name || 'new release';
+        summary = `Published ${tag}`;
+        break;
+      }
+      case 'WatchEvent':
+        type = 'Star';
+        summary = `Starred ${shortRepo}`;
+        break;
+      case 'ForkEvent':
+        type = 'Fork';
+        summary = `Forked ${shortRepo}`;
+        break;
+      default:
+        continue;
+    }
+
+    mapped.push({
+      id: ev.id || `${ev.type}-${shortRepo}-${createdAt}`,
+      type,
+      repoName: shortRepo,
+      repoUrl: safeRepoUrl,
+      summary,
+      createdAt,
+    });
+  }
+
+  return mapped;
+}
+
 function aggregateSkills(repositories: GithubRepoRecord[]): GithubSkillRecord[] {
   const map = new Map<
     string,
@@ -452,7 +816,7 @@ function aggregateSkills(repositories: GithubRepoRecord[]): GithubSkillRecord[] 
   };
 
   for (const repo of repositories) {
-    // Only count authored (non-fork) repos when computing skill usage so skills stay accurate
+    // Only count authored (non-fork) repos when tracking skills so accuracy is preserved
     if (repo.isFork) continue;
 
     for (const [lang, bytes] of Object.entries(repo.languageBytes)) {
@@ -470,6 +834,7 @@ function aggregateSkills(repositories: GithubRepoRecord[]): GithubSkillRecord[] 
     .map((entry) => ({
       name: entry.name,
       kind: entry.kind,
+      skillGroup: classifySkillGroup(entry.name, entry.kind),
       repoCount: entry.repos.size,
       totalBytes: entry.totalBytes,
       repositories: Array.from(entry.repos).sort(),
@@ -481,43 +846,170 @@ function aggregateSkills(repositories: GithubRepoRecord[]): GithubSkillRecord[] 
     });
 }
 
+function buildActivitySummary(
+  repositories: GithubRepoRecord[],
+  rawEvents: RawGithubEvent[] | null
+): GithubActivitySummary {
+  const originalRepos = repositories.filter((r) => !r.isFork);
+  const forkRepos = repositories.filter((r) => r.isFork);
+  const totalStars = repositories.reduce((sum, r) => sum + r.stars, 0);
+  const totalForks = repositories.reduce((sum, r) => sum + r.forks, 0);
+
+  // Language byte totals across authored (non-fork) repositories
+  const langTotals = new Map<string, { bytes: number; repos: Set<string> }>();
+  for (const repo of originalRepos) {
+    for (const [lang, bytes] of Object.entries(repo.languageBytes)) {
+      const existing = langTotals.get(lang);
+      if (existing) {
+        existing.bytes += bytes;
+        existing.repos.add(repo.name);
+      } else {
+        langTotals.set(lang, { bytes, repos: new Set([repo.name]) });
+      }
+    }
+  }
+
+  const grandTotalBytes = Array.from(langTotals.values()).reduce((sum, v) => sum + v.bytes, 0);
+  const topLanguages: GithubLanguageStat[] = Array.from(langTotals.entries())
+    .map(([name, stat]) => ({
+      name,
+      bytes: stat.bytes,
+      sharePct:
+        grandTotalBytes > 0 ? Math.max(1, Math.round((stat.bytes / grandTotalBytes) * 100)) : 0,
+      repoCount: stat.repos.size,
+    }))
+    .sort((a, b) => b.bytes - a.bytes)
+    .slice(0, 6);
+
+  const toRef = (repo: GithubRepoRecord, date: string) => ({
+    id: repo.id,
+    name: repo.name,
+    repoUrl: repo.repoUrl,
+    primaryLanguage: repo.primaryLanguage,
+    category: repo.category,
+    isFork: repo.isFork,
+    date,
+    liveUrl: repo.liveUrl,
+  });
+
+  const recentlyCreated = [...originalRepos]
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+    .slice(0, 4)
+    .map((r) => toRef(r, r.createdAt));
+
+  const recentlyUpdated = [...originalRepos]
+    .sort((a, b) => (Date.parse(b.pushedAt || b.updatedAt) || 0) - (Date.parse(a.pushedAt || a.updatedAt) || 0))
+    .slice(0, 4)
+    .map((r) => toRef(r, r.pushedAt || r.updatedAt));
+
+  const recentCommits = originalRepos
+    .filter((r) => r.latestCommit !== null)
+    .sort((a, b) => {
+      const tA = Date.parse(a.latestCommit?.date || a.pushedAt) || 0;
+      const tB = Date.parse(b.latestCommit?.date || b.pushedAt) || 0;
+      return tB - tA;
+    })
+    .slice(0, 5)
+    .map((r) => ({
+      repoName: r.name,
+      repoUrl: r.repoUrl,
+      sha: r.latestCommit!.sha,
+      message: r.latestCommit!.message || 'Updates pushed to repository',
+      date: r.latestCommit!.date || r.pushedAt,
+      url: r.latestCommit!.url,
+    }));
+
+  return {
+    totalPublicRepos: repositories.length,
+    originalRepoCount: originalRepos.length,
+    forkCount: forkRepos.length,
+    totalStars,
+    totalForks,
+    topLanguages,
+    recentlyCreated,
+    recentlyUpdated,
+    recentCommits,
+    recentEvents: mapRawEvents(rawEvents),
+  };
+}
+
 async function performSync(): Promise<GithubPortfolioResponse> {
   const username = getGithubUsername();
   const encodedUser = encodeURIComponent(username);
   const hasToken = Boolean(process.env.GITHUB_TOKEN?.trim());
   const remainingRef: { value: number | null } = { value: null };
 
-  const [userRes, reposRes] = await Promise.all([
-    fetchGithubJson<RawGithubUser>(`/users/${encodedUser}`).catch(() => null),
-    fetchGithubJson<RawGithubRepo[]>(
-      `/users/${encodedUser}/repos?per_page=100&sort=updated&type=owner`
+  const [userRes, reposRes, eventsRes] = await Promise.all([
+    fetchGithubJson<RawGithubUser>(`/users/${encodedUser}`, { etag: cachedUserEtag }).catch(
+      () => null
     ),
+    fetchGithubJson<RawGithubRepo[]>(
+      `/users/${encodedUser}/repos?per_page=100&sort=pushed&type=owner`,
+      { etag: cachedReposEtag }
+    ),
+    fetchGithubJson<RawGithubEvent[]>(`/users/${encodedUser}/events/public?per_page=15`, {
+      etag: cachedEventsEtag,
+    }).catch(() => null),
   ]);
 
+  if (userRes?.etag) cachedUserEtag = userRes.etag;
+  if (userRes?.data) cachedRawUser = userRes.data;
+  if (reposRes.etag) cachedReposEtag = reposRes.etag;
+  if (eventsRes?.etag) cachedEventsEtag = eventsRes.etag;
+  if (eventsRes && Array.isArray(eventsRes.data)) cachedRawEvents = eventsRes.data;
   if (reposRes.rateLimitRemaining !== null) {
     remainingRef.value = reposRes.rateLimitRemaining;
   }
 
-  const profile: GithubProfileInfo | null = userRes?.data
+  // Zero-cost fast path: neither repo list nor events changed
+  const eventsUnchanged = !eventsRes || eventsRes.notModified;
+  if (reposRes.notModified && eventsUnchanged && cachedResponse && cachedRawRepos) {
+    const refreshed: GithubPortfolioResponse = {
+      ...cachedResponse,
+      syncedAt: new Date().toISOString(),
+      source: 'live',
+      rateLimitRemaining: remainingRef.value ?? cachedResponse.rateLimitRemaining,
+      hasToken,
+      warning: null,
+    };
+    cachedResponse = refreshed;
+    lastSuccessfulSyncMs = Date.now();
+    return refreshed;
+  }
+
+  if (Array.isArray(reposRes.data)) {
+    cachedRawRepos = reposRes.data;
+  }
+
+  const effectiveUser = userRes?.data ?? cachedRawUser;
+  const profile: GithubProfileInfo | null = effectiveUser
     ? {
-        login: userRes.data.login,
-        name: userRes.data.name,
-        bio: userRes.data.bio,
-        avatarUrl: isSafeHttpUrl(userRes.data.avatar_url) ? userRes.data.avatar_url : null,
-        htmlUrl: isSafeHttpUrl(userRes.data.html_url)
-          ? userRes.data.html_url
+        login: effectiveUser.login,
+        name: effectiveUser.name,
+        bio: effectiveUser.bio,
+        avatarUrl: isSafeHttpUrl(effectiveUser.avatar_url) ? effectiveUser.avatar_url : null,
+        htmlUrl: isSafeHttpUrl(effectiveUser.html_url)
+          ? effectiveUser.html_url
           : `https://github.com/${encodedUser}`,
-        publicRepos: userRes.data.public_repos,
-        followers: userRes.data.followers,
-        following: userRes.data.following,
+        publicRepos: effectiveUser.public_repos,
+        followers: effectiveUser.followers,
+        following: effectiveUser.following,
       }
     : cachedResponse?.profile ?? null;
 
-  const rawRepos = Array.isArray(reposRes.data)
-    ? reposRes.data.filter((r) => !r.private && !r.archived)
-    : [];
+  const sourceRepos = Array.isArray(reposRes.data) ? reposRes.data : cachedRawRepos ?? [];
+  const rawRepos = sourceRepos.filter((r) => !r.private && !r.archived);
 
-  // Sort newest activity first
+  // Reconcile caches strictly by immutable numeric GitHub repo ID (prunes deleted/private/archived)
+  const activeIds = new Set(rawRepos.map((r) => r.id));
+  for (const cachedId of repoDetailCache.keys()) {
+    if (!activeIds.has(cachedId)) repoDetailCache.delete(cachedId);
+  }
+  for (const cachedId of readmeCache.keys()) {
+    if (!activeIds.has(cachedId)) readmeCache.delete(cachedId);
+  }
+
+  // Sort newest push activity first
   rawRepos.sort((a, b) => {
     const tA = Date.parse(a.pushed_at || a.updated_at || '') || 0;
     const tB = Date.parse(b.pushed_at || b.updated_at || '') || 0;
@@ -558,6 +1050,17 @@ async function performSync(): Promise<GithubPortfolioResponse> {
       ? repo.topics.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
       : [];
 
+    const cachedReadme = readmeCache.get(repo.id);
+    const category = classifyProjectCategory({
+      name: repo.name,
+      description: repo.description,
+      topics,
+      languages: sortedLangs,
+      primaryLanguage: repo.language,
+      isFork: Boolean(repo.fork),
+      readmeText: cachedReadme?.plainText,
+    });
+
     repositories.push({
       id: repo.id,
       name: repo.name,
@@ -582,14 +1085,18 @@ async function performSync(): Promise<GithubPortfolioResponse> {
       pushedAt: repo.pushed_at,
       defaultBranch: repo.default_branch || 'main',
       latestCommit: detail.latestCommit,
+      category,
     });
   }
 
   const skills = aggregateSkills(repositories);
+  const activity = buildActivitySummary(repositories, cachedRawEvents);
+
   const response: GithubPortfolioResponse = {
     profile,
     repositories,
     skills,
+    activity,
     syncedAt: new Date().toISOString(),
     source: 'live',
     rateLimitRemaining: remainingRef.value,
@@ -646,9 +1153,122 @@ export async function getGithubPortfolioData(options?: {
   }
 }
 
+/**
+ * Fetches & caches a safe plain-text README excerpt for a synced public repository.
+ * Strictly validates the requested repo name against the live synced repository list.
+ */
+export async function getGithubReadme(repoName: string): Promise<GithubReadmeResponse> {
+  const portfolio = await getGithubPortfolioData();
+  const cleanTarget = repoName.trim().toLowerCase();
+  const matchedRepo = portfolio.repositories.find(
+    (r) => r.name.toLowerCase() === cleanTarget
+  );
+
+  if (!matchedRepo) {
+    throw new GithubFetchError('Repository not found in synced public profile.', 404, null);
+  }
+
+  const cached = readmeCache.get(matchedRepo.id);
+  if (cached && cached.pushedAt === matchedRepo.pushedAt) {
+    return cached.response;
+  }
+
+  const username = getGithubUsername();
+  try {
+    const res = await fetchGithubJson<RawGithubReadme>(
+      `/repos/${encodeURIComponent(username)}/${encodeURIComponent(matchedRepo.name)}/readme`
+    );
+
+    const rawContent = res.data?.content;
+    if (!rawContent || res.data?.encoding !== 'base64') {
+      const empty: GithubReadmeResponse = {
+        repoName: matchedRepo.name,
+        title: matchedRepo.name,
+        excerpt: '',
+        highlights: [],
+        readmeUrl: isSafeHttpUrl(res.data?.html_url) ? res.data!.html_url! : null,
+        updatedAt: matchedRepo.pushedAt,
+        category: matchedRepo.category,
+        available: false,
+      };
+      readmeCache.set(matchedRepo.id, { pushedAt: matchedRepo.pushedAt, plainText: '', response: empty });
+      return empty;
+    }
+
+    const decoded = Buffer.from(rawContent.replace(/\s+/g, ''), 'base64').toString('utf-8');
+    const parsed = parseReadmePlainText(decoded);
+    const refinedCategory = classifyProjectCategory({
+      name: matchedRepo.name,
+      description: matchedRepo.description,
+      topics: matchedRepo.topics,
+      languages: matchedRepo.languages,
+      primaryLanguage: matchedRepo.primaryLanguage,
+      isFork: matchedRepo.isFork,
+      readmeText: parsed.plainText,
+    });
+
+    const response: GithubReadmeResponse = {
+      repoName: matchedRepo.name,
+      title: parsed.title || matchedRepo.name,
+      excerpt: parsed.excerpt,
+      highlights: parsed.highlights,
+      readmeUrl: isSafeHttpUrl(res.data?.html_url)
+        ? res.data!.html_url!
+        : `${matchedRepo.repoUrl}#readme`,
+      updatedAt: matchedRepo.pushedAt,
+      category: refinedCategory,
+      available: Boolean(parsed.excerpt || parsed.highlights.length > 0),
+    };
+
+    readmeCache.set(matchedRepo.id, {
+      pushedAt: matchedRepo.pushedAt,
+      plainText: parsed.plainText,
+      response,
+    });
+
+    // Update cached repo classification in place so subsequent responses reflect README signals
+    if (cachedResponse && refinedCategory !== matchedRepo.category) {
+      cachedResponse = {
+        ...cachedResponse,
+        repositories: cachedResponse.repositories.map((r) =>
+          r.id === matchedRepo.id ? { ...r, category: refinedCategory } : r
+        ),
+      };
+    }
+
+    return response;
+  } catch (err) {
+    if (err instanceof GithubFetchError && err.status === 404) {
+      const missing: GithubReadmeResponse = {
+        repoName: matchedRepo.name,
+        title: matchedRepo.name,
+        excerpt: '',
+        highlights: [],
+        readmeUrl: null,
+        updatedAt: matchedRepo.pushedAt,
+        category: matchedRepo.category,
+        available: false,
+      };
+      readmeCache.set(matchedRepo.id, {
+        pushedAt: matchedRepo.pushedAt,
+        plainText: '',
+        response: missing,
+      });
+      return missing;
+    }
+    if (cached) {
+      return cached.response;
+    }
+    throw err;
+  }
+}
+
 export function invalidateGithubCache(): void {
   lastSuccessfulSyncMs = 0;
   lastManualRefreshMs = 0;
+  cachedReposEtag = null;
+  cachedUserEtag = null;
+  cachedEventsEtag = null;
 }
 
 export function verifyGithubWebhookSignature(
@@ -676,7 +1296,6 @@ export function verifyGithubWebhookSignature(
 export function startGithubPeriodicSync(): void {
   if (syncTimer) return;
 
-  // Warm cache on boot without blocking server startup
   getGithubPortfolioData().catch((err) => {
     console.warn('Initial GitHub sync deferred:', err instanceof Error ? err.message : err);
   });

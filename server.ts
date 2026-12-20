@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import {
   getGithubPortfolioData,
+  getGithubReadme,
   invalidateGithubCache,
   startGithubPeriodicSync,
   verifyGithubWebhookSignature,
@@ -73,6 +74,30 @@ async function startServer() {
       const message =
         err instanceof Error ? err.message : 'Unable to fetch GitHub portfolio data.';
       const status = message.toLowerCase().includes('rate limit') ? 429 : 502;
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.get('/api/github/readme/:repo', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawRepo = req.params.repo;
+    if (typeof rawRepo !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(rawRepo)) {
+      res.status(400).json({ error: 'Invalid repository name.' });
+      return;
+    }
+
+    try {
+      const readme = await getGithubReadme(rawRepo);
+      res.json(readme);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to load README for this repository.';
+      const lower = message.toLowerCase();
+      const status = lower.includes('not found')
+        ? 404
+        : lower.includes('rate limit')
+        ? 429
+        : 502;
       res.status(status).json({ error: message });
     }
   });

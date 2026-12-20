@@ -1,6 +1,15 @@
-import { useEffect } from 'react';
-import { GitCommitHorizontal, GitFork, Github, Globe, Star, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  BookOpen,
+  GitCommitHorizontal,
+  GitFork,
+  Github,
+  Globe,
+  Star,
+  X,
+} from 'lucide-react';
 import type { ProjectItem } from '../../data/portfolioData';
+import type { GithubReadmeResponse } from '../../types/github';
 import { formatRelativeDate, isSafeExternalUrl } from '../../utils/githubMerge';
 
 interface ProjectModalProps {
@@ -9,6 +18,11 @@ interface ProjectModalProps {
 }
 
 export default function ProjectModal({ project, onClose }: ProjectModalProps) {
+  const [readme, setReadme] = useState<GithubReadmeResponse | null>(null);
+  const [readmeLoading, setReadmeLoading] = useState(false);
+  const [readmeError, setReadmeError] = useState<string | null>(null);
+  const cacheRef = useRef<Map<string, GithubReadmeResponse>>(new Map());
+
   useEffect(() => {
     if (!project) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -18,11 +32,66 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [project, onClose]);
 
+  useEffect(() => {
+    if (!project || project.source !== 'github' || !project.repoName) {
+      setReadme(null);
+      setReadmeLoading(false);
+      setReadmeError(null);
+      return;
+    }
+
+    const cacheKey = `${project.repoName}::${project.pushedAt || ''}`;
+    const cached = cacheRef.current.get(cacheKey);
+    if (cached) {
+      setReadme(cached);
+      setReadmeLoading(false);
+      setReadmeError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setReadme(null);
+    setReadmeLoading(true);
+    setReadmeError(null);
+
+    fetch(`/api/github/readme/${encodeURIComponent(project.repoName)}`, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          let message = 'README excerpt unavailable right now.';
+          try {
+            const body = (await res.json()) as { error?: string };
+            if (body?.error) message = body.error;
+          } catch {
+            // Keep default message
+          }
+          throw new Error(message);
+        }
+        return (await res.json()) as GithubReadmeResponse;
+      })
+      .then((data) => {
+        cacheRef.current.set(cacheKey, data);
+        setReadme(data);
+      })
+      .catch((err) => {
+        if ((err as Error)?.name === 'AbortError') return;
+        setReadmeError(err instanceof Error ? err.message : 'Unable to load README.');
+      })
+      .finally(() => {
+        setReadmeLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [project]);
+
   if (!project) return null;
 
   const hasRepoUrl = isSafeExternalUrl(project.repoUrl);
   const hasLiveUrl = isSafeExternalUrl(project.liveUrl);
   const updatedLabel = formatRelativeDate(project.pushedAt || project.updatedAt);
+  const displayCategory = readme?.category || project.categoryTag;
 
   return (
     <div
@@ -34,10 +103,13 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
       }}
       className="fixed inset-0 z-50 bg-void/85 flex items-center justify-center p-4"
     >
-      <div className="glass-panel rounded-xl max-w-lg w-full p-6 flex flex-col gap-4 border-neon-cyan/40">
+      <div className="glass-panel rounded-xl max-w-xl w-full max-h-[88vh] overflow-y-auto p-6 flex flex-col gap-4 border-neon-cyan/40">
         <div className="flex items-start justify-between gap-4">
           <div className="flex flex-col gap-1">
-            <span className="font-mono text-xs uppercase text-neon-cyan">{project.status}</span>
+            <span className="font-mono text-xs uppercase text-neon-cyan">
+              {displayCategory ? `${displayCategory} · ` : ''}
+              {project.status}
+            </span>
             <h3 id="modal-title" className="font-display text-2xl font-bold text-ink-primary">
               {project.title}
             </h3>
@@ -64,7 +136,7 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
               <GitFork className="w-3.5 h-3.5 text-neon-cyan" aria-hidden="true" />
               {project.forks ?? 0} forks
             </span>
-            {updatedLabel && <span>Updated {updatedLabel}</span>}
+            {updatedLabel && <span>Pushed {updatedLabel}</span>}
           </div>
         )}
 
@@ -75,13 +147,70 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
                 <GitCommitHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
                 Latest commit · {project.latestCommit.sha}
               </span>
-              <span className="text-ink-muted">
+              <span className="text-ink-muted tabular-nums">
                 {formatRelativeDate(project.latestCommit.date)}
               </span>
             </div>
             <p className="font-body text-xs text-ink-primary leading-relaxed">
               {project.latestCommit.message || 'Commit pushed to repository'}
             </p>
+          </div>
+        )}
+
+        {/* On-demand Safe Plain-Text README Excerpt */}
+        {project.source === 'github' && project.repoName && (
+          <div className="rounded-lg border border-white/10 bg-void-surface/75 p-4 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-purple-300">
+                <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                README Highlights
+              </span>
+              {readme?.readmeUrl && isSafeExternalUrl(readme.readmeUrl) && (
+                <a
+                  href={readme.readmeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hoverable font-mono text-[10px] text-neon-cyan hover:underline whitespace-nowrap"
+                >
+                  Open full README
+                </a>
+              )}
+            </div>
+
+            {readmeLoading && (
+              <div className="space-y-2 py-1" aria-live="polite">
+                <div className="h-3 w-4/5 rounded bg-white/10 animate-pulse" />
+                <div className="h-3 w-full rounded bg-white/10 animate-pulse" />
+                <div className="h-3 w-2/3 rounded bg-white/10 animate-pulse" />
+              </div>
+            )}
+
+            {!readmeLoading && readmeError && (
+              <p className="font-body text-xs text-ink-muted">{readmeError}</p>
+            )}
+
+            {!readmeLoading && !readmeError && readme && !readme.available && (
+              <p className="font-body text-xs text-ink-muted">
+                No README summary found in this repository yet.
+              </p>
+            )}
+
+            {!readmeLoading && !readmeError && readme && readme.available && (
+              <div className="flex flex-col gap-2">
+                {readme.excerpt && (
+                  <p className="font-body text-xs text-ink-primary/90 leading-relaxed">
+                    {readme.excerpt}
+                  </p>
+                )}
+                {readme.highlights.length > 0 && (
+                  <ul className="list-disc pl-4 space-y-1 font-body text-xs text-ink-muted marker:text-neon-cyan">
+                    {readme.highlights.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
         )}
 

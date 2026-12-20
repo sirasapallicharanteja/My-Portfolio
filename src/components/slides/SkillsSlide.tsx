@@ -1,17 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { AI_PLATFORMS, SKILLS, type SkillItem } from '../../data/portfolioData';
+import type { GithubSkillRecord, SkillGroup } from '../../types/github';
 import { formatRelativeDate } from '../../utils/githubMerge';
 
 interface SkillsSlideProps {
   skills?: SkillItem[];
+  ghSkills?: GithubSkillRecord[];
   syncedAt?: string | null;
   refreshing?: boolean;
   onRefreshGithub?: () => void;
 }
 
+const SKILL_GROUP_ORDER: ReadonlyArray<SkillGroup> = [
+  'Programming Languages',
+  'Frontend Development',
+  'Backend Development',
+  'AI and Machine Learning',
+  'Developer Tools',
+];
+
 export default function SkillsSlide({
   skills = SKILLS,
+  ghSkills = [],
   syncedAt = null,
   refreshing = false,
   onRefreshGithub,
@@ -31,6 +42,27 @@ export default function SkillsSlide({
   useEffect(() => {
     autoOrbitRef.current = autoOrbit;
   }, [autoOrbit]);
+
+  const verifiedSkills = useMemo(
+    () => skills.filter((s) => s.source !== 'github'),
+    [skills]
+  );
+
+  const groupedGithubSkills = useMemo(() => {
+    const groups = new Map<SkillGroup, GithubSkillRecord[]>();
+    for (const group of SKILL_GROUP_ORDER) {
+      groups.set(group, []);
+    }
+    for (const item of ghSkills) {
+      const target = groups.get(item.skillGroup) ?? [];
+      target.push(item);
+      groups.set(item.skillGroup, target);
+    }
+    return SKILL_GROUP_ORDER.map((group) => ({
+      group,
+      items: groups.get(group) ?? [],
+    })).filter((entry) => entry.items.length > 0);
+  }, [ghSkills]);
 
   const sphereCoords = useMemo(() => {
     const radius = 126;
@@ -206,6 +238,7 @@ export default function SkillsSlide({
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[11px] uppercase tracking-wider text-neon-cyan">
+                  {activeSkill.source === 'github' ? 'GitHub Detected · ' : 'Manually Verified · '}
                   {activeSkill.category}
                 </span>
                 <span className="font-mono text-xs text-neon-magenta tabular-nums">
@@ -218,9 +251,9 @@ export default function SkillsSlide({
               <p className="font-body text-sm md:text-base text-ink-muted leading-relaxed">
                 {activeSkill.desc}
               </p>
-              {activeSkill.source === 'github' && activeSkill.repoCount !== undefined && (
+              {activeSkill.repoCount !== undefined && activeSkill.repoCount > 0 && (
                 <p className="font-mono text-[11px] text-neon-cyan">
-                  GitHub: detected in {activeSkill.repoCount}{' '}
+                  GitHub: appears in {activeSkill.repoCount}{' '}
                   {activeSkill.repoCount === 1 ? 'public repository' : 'public repositories'}
                   {activeSkill.repositories && activeSkill.repositories.length > 0
                     ? ` · ${activeSkill.repositories.slice(0, 3).join(', ')}`
@@ -253,6 +286,93 @@ export default function SkillsSlide({
                 })}
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* Grouped Subsections: Manually Verified vs. Automatically Detected from GitHub */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Manually Verified Skills */}
+          <div className="lg:col-span-5 glass-panel rounded-2xl p-6 flex flex-col gap-4">
+            <div className="flex flex-col gap-1">
+              <span className="font-mono text-xs uppercase tracking-widest text-neon-cyan">
+                Manually Verified Skills
+              </span>
+              <p className="font-body text-xs text-ink-muted">
+                Core skills curated directly from your coursework, projects, and hands-on practice.
+              </p>
+            </div>
+            <div className="divide-y divide-white/10">
+              {verifiedSkills.map((skill) => (
+                <div key={skill.name} className="py-2.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="font-display text-sm font-semibold text-ink-primary block truncate">
+                      {skill.name}
+                    </span>
+                    <span className="font-mono text-[10px] text-ink-muted">{skill.category}</span>
+                  </div>
+                  {skill.repoCount ? (
+                    <span className="font-mono text-[10px] text-neon-cyan shrink-0 tabular-nums whitespace-nowrap">
+                      {skill.repoCount} {skill.repoCount === 1 ? 'repo' : 'repos'}
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[10px] text-ink-muted shrink-0 whitespace-nowrap">
+                      Curated
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Detected from GitHub (5 Honest Categories) */}
+          <div className="lg:col-span-7 glass-panel rounded-2xl p-6 flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-1">
+                <span className="font-mono text-xs uppercase tracking-widest text-purple-300">
+                  Detected from GitHub
+                </span>
+                <p className="font-body text-xs text-ink-muted">
+                  Automatically tracked across your original public repositories by usage count—no exaggerated proficiency claims.
+                </p>
+              </div>
+              {syncedAt && (
+                <span className="font-mono text-[10px] text-ink-muted tabular-nums whitespace-nowrap">
+                  Synced {formatRelativeDate(syncedAt)}
+                </span>
+              )}
+            </div>
+
+            {groupedGithubSkills.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {groupedGithubSkills.map(({ group, items }) => (
+                  <div
+                    key={group}
+                    className="rounded-xl border border-white/10 bg-void-surface/65 p-4 flex flex-col gap-2"
+                  >
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-neon-cyan">
+                      {group}
+                    </span>
+                    <div className="flex flex-col gap-1.5">
+                      {items.map((item) => (
+                        <div
+                          key={`${group}-${item.name}`}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="font-body text-ink-primary truncate">{item.name}</span>
+                          <span className="font-mono text-[10px] text-ink-muted tabular-nums shrink-0 whitespace-nowrap">
+                            {item.repoCount} {item.repoCount === 1 ? 'repo' : 'repos'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="font-body text-xs text-ink-muted">
+                Syncing public repositories to detect languages and technologies.
+              </p>
+            )}
           </div>
         </div>
 

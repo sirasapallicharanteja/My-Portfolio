@@ -10,10 +10,13 @@ import {
   Star,
 } from 'lucide-react';
 import { PROFILE, PROJECTS, type ProjectItem } from '../../data/portfolioData';
+import type { GithubActivitySummary, ProjectCategory } from '../../types/github';
 import { formatRelativeDate, isSafeExternalUrl } from '../../utils/githubMerge';
+import GithubActivityPanel from './GithubActivityPanel';
 
 interface ProjectsSlideProps {
   projects?: ProjectItem[];
+  activity?: GithubActivitySummary | null;
   onInspectProject: (project: ProjectItem) => void;
   syncedAt?: string | null;
   loading?: boolean;
@@ -22,10 +25,11 @@ interface ProjectsSlideProps {
   onRefreshGithub?: () => void;
 }
 
-type FilterMode = 'all' | 'github' | 'live' | 'completed' | 'concept';
+type FilterMode = 'all' | 'github' | 'live' | 'forks' | 'completed' | 'concept';
 
 export default function ProjectsSlide({
   projects = PROJECTS,
+  activity = null,
   onInspectProject,
   syncedAt = null,
   loading = false,
@@ -34,32 +38,59 @@ export default function ProjectsSlide({
   onRefreshGithub,
 }: ProjectsSlideProps) {
   const [filter, setFilter] = useState<FilterMode>('all');
+  const [categoryFilter, setCategoryFilter] = useState<ProjectCategory | 'All'>('All');
   const [galleryIndex, setGalleryIndex] = useState(0);
 
   const counts = useMemo(
     () => ({
-      all: projects.length,
-      github: projects.filter((p) => p.source === 'github').length,
+      all: projects.filter((p) => !p.isFork).length,
+      github: projects.filter((p) => p.source === 'github' && !p.isFork).length,
       live: projects.filter((p) => isSafeExternalUrl(p.liveUrl)).length,
-      completed: projects.filter((p) => p.isCompleted).length,
-      concept: projects.filter((p) => !p.isCompleted).length,
+      forks: projects.filter((p) => Boolean(p.isFork)).length,
+      completed: projects.filter((p) => !p.isFork && p.isCompleted).length,
+      concept: projects.filter((p) => !p.isFork && !p.isCompleted).length,
     }),
     [projects]
   );
 
-  const filteredProjects = useMemo(() => {
-    if (filter === 'github') return projects.filter((p) => p.source === 'github');
+  const tabFilteredProjects = useMemo(() => {
+    if (filter === 'github') return projects.filter((p) => p.source === 'github' && !p.isFork);
     if (filter === 'live') return projects.filter((p) => isSafeExternalUrl(p.liveUrl));
-    if (filter === 'completed') return projects.filter((p) => p.isCompleted);
-    if (filter === 'concept') return projects.filter((p) => !p.isCompleted);
-    return projects;
+    if (filter === 'forks') return projects.filter((p) => Boolean(p.isFork));
+    if (filter === 'completed') return projects.filter((p) => !p.isFork && p.isCompleted);
+    if (filter === 'concept') return projects.filter((p) => !p.isFork && !p.isCompleted);
+    return projects.filter((p) => !p.isFork);
   }, [filter, projects]);
 
+  const availableCategories = useMemo(() => {
+    const set = new Set<ProjectCategory>();
+    for (const p of tabFilteredProjects) {
+      if (p.categoryTag) set.add(p.categoryTag);
+    }
+    return Array.from(set).sort();
+  }, [tabFilteredProjects]);
+
+  const activeCategory =
+    categoryFilter !== 'All' && availableCategories.includes(categoryFilter)
+      ? categoryFilter
+      : 'All';
+
+  const filteredProjects = useMemo(() => {
+    if (activeCategory === 'All') return tabFilteredProjects;
+    return tabFilteredProjects.filter((p) => p.categoryTag === activeCategory);
+  }, [activeCategory, tabFilteredProjects]);
+
   const safeIndex = galleryIndex < filteredProjects.length ? galleryIndex : 0;
-  const activeProject = filteredProjects[safeIndex] ?? projects[0];
+  const activeProject = filteredProjects[safeIndex] ?? filteredProjects[0];
 
   const handleFilterChange = (next: FilterMode) => {
     setFilter(next);
+    setCategoryFilter('All');
+    setGalleryIndex(0);
+  };
+
+  const handleCategoryChange = (next: ProjectCategory | 'All') => {
+    setCategoryFilter(next);
     setGalleryIndex(0);
   };
 
@@ -77,8 +108,8 @@ export default function ProjectsSlide({
 
   return (
     <section id="zone-projects" className="deck-slide">
-      <div className="max-w-[1200px] mx-auto px-4 md:px-6 py-10 pb-24 min-h-full flex flex-col justify-center gap-8">
-        <div className="flex flex-col items-center text-center gap-5">
+      <div className="max-w-[1200px] mx-auto px-4 md:px-6 py-10 pb-24 min-h-full flex flex-col justify-center gap-7">
+        <div className="flex flex-col items-center text-center gap-4">
           <h2 className="font-display text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-center">
             <span className="hero-vibrant-text">Projects</span>
           </h2>
@@ -93,6 +124,7 @@ export default function ProjectsSlide({
                 { id: 'all', label: `All (${counts.all})` },
                 { id: 'github', label: `GitHub (${counts.github})` },
                 { id: 'live', label: `Live Demos (${counts.live})` },
+                { id: 'forks', label: `Forks (${counts.forks})` },
                 { id: 'completed', label: `Completed (${counts.completed})` },
                 { id: 'concept', label: `Concepts (${counts.concept})` },
               ] as const
@@ -117,6 +149,37 @@ export default function ProjectsSlide({
             })}
           </div>
 
+          {/* Evidence-based Category Filter Row */}
+          {availableCategories.length > 1 && (
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 font-mono text-[11px]">
+              <button
+                type="button"
+                onClick={() => handleCategoryChange('All')}
+                className={`hoverable cursor-pointer transition-colors whitespace-nowrap ${
+                  activeCategory === 'All'
+                    ? 'text-neon-cyan underline underline-offset-4'
+                    : 'text-ink-muted hover:text-ink-primary'
+                }`}
+              >
+                All Categories
+              </button>
+              {availableCategories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => handleCategoryChange(cat)}
+                  className={`hoverable cursor-pointer transition-colors whitespace-nowrap ${
+                    activeCategory === cat
+                      ? 'text-neon-cyan underline underline-offset-4'
+                      : 'text-ink-muted hover:text-ink-primary'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-center gap-3 font-mono text-[11px] text-ink-muted">
             <a
               href={PROFILE.github}
@@ -130,10 +193,10 @@ export default function ProjectsSlide({
             <span aria-hidden="true">·</span>
             <span>
               {loading && !syncedAt
-                ? 'Syncing GitHub repositories…'
+                ? 'Syncing GitHub pushes…'
                 : lastSyncedLabel
-                ? `Synced ${lastSyncedLabel}`
-                : 'Ready to sync'}
+                ? `Auto-tracking pushes · Synced ${lastSyncedLabel}`
+                : 'Auto-tracking GitHub pushes'}
             </span>
             {onRefreshGithub && (
               <button
@@ -156,11 +219,18 @@ export default function ProjectsSlide({
           )}
         </div>
 
+        {/* Expandable GitHub Developer Activity Panel */}
+        <GithubActivityPanel activity={activity} syncedAt={syncedAt} />
+
         {/* 3D Perspective Coverflow Showcase */}
         {activeProject && (
           <div className="glass-panel rounded-2xl p-5 md:p-6 flex flex-col gap-5">
-            <div className="flex items-center justify-end gap-4">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-4">
+              <span className="font-mono text-[11px] uppercase tracking-wider text-ink-muted truncate">
+                {filter === 'forks' ? 'Forked Repositories' : 'Original & Curated Showcase'}
+                {activeCategory !== 'All' ? ` · ${activeCategory}` : ''}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={handlePrev}
@@ -225,7 +295,7 @@ export default function ProjectsSlide({
                   >
                     <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
                       <span className="uppercase tracking-wider text-neon-cyan truncate">
-                        {proj.status}
+                        {proj.categoryTag || proj.status}
                       </span>
                       <span className="text-neon-magenta tabular-nums shrink-0">
                         {String(idx + 1).padStart(2, '0')}
@@ -254,8 +324,9 @@ export default function ProjectsSlide({
             <div className="pt-4 border-t border-neon-cyan/15 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="flex flex-col gap-1">
                 <span className="font-mono text-xs text-neon-violet">
+                  {activeProject.categoryTag ? `${activeProject.categoryTag} · ` : ''}
                   {activeProject.status} · {activeProject.focus}
-                  {activeProject.pushedAt ? ` · Updated ${formatRelativeDate(activeProject.pushedAt)}` : ''}
+                  {activeProject.pushedAt ? ` · Pushed ${formatRelativeDate(activeProject.pushedAt)}` : ''}
                 </span>
                 <p className="font-body text-sm text-ink-muted max-w-2xl">
                   {activeProject.summary}
@@ -333,6 +404,7 @@ export default function ProjectsSlide({
                 <div className="flex flex-col gap-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[11px] uppercase tracking-wider text-ink-muted truncate">
+                      {proj.categoryTag ? `${proj.categoryTag} · ` : ''}
                       {proj.status}
                     </span>
                     <ExternalLink className="w-[18px] h-[18px] text-neon-cyan shrink-0" aria-hidden="true" />
@@ -362,11 +434,20 @@ export default function ProjectsSlide({
                     )}
                   </div>
 
-                  {updatedLabel && (
-                    <span className="font-mono text-[10px] text-ink-muted">
-                      Updated {updatedLabel}
-                      {proj.latestCommit ? ` · ${proj.latestCommit.sha}` : ''}
-                    </span>
+                  {(updatedLabel || proj.latestCommit) && (
+                    <div className="flex flex-col gap-0.5 font-mono text-[10px] text-ink-muted">
+                      {updatedLabel && (
+                        <span>
+                          Pushed {updatedLabel}
+                          {proj.latestCommit ? ` · ${proj.latestCommit.sha}` : ''}
+                        </span>
+                      )}
+                      {proj.latestCommit?.message && (
+                        <span className="truncate text-ink-primary/80" title={proj.latestCommit.message}>
+                          {proj.latestCommit.message}
+                        </span>
+                      )}
+                    </div>
                   )}
 
                   {(hasRepoUrl || hasLiveUrl) && (
@@ -392,7 +473,12 @@ export default function ProjectsSlide({
                           className="hoverable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-status-done/55 bg-status-done/15 font-mono text-[11px] text-emerald-300 hover:bg-status-done hover:text-void transition-colors whitespace-nowrap"
                         >
                           <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Live Demo{proj.liveProvider && proj.liveProvider !== 'Live' ? ` · ${proj.liveProvider}` : ''}</span>
+                          <span>
+                            Live Demo
+                            {proj.liveProvider && proj.liveProvider !== 'Live'
+                              ? ` · ${proj.liveProvider}`
+                              : ''}
+                          </span>
                         </a>
                       )}
                     </div>
