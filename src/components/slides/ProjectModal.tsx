@@ -11,6 +11,7 @@ import {
 import type { ProjectItem } from '../../data/portfolioData';
 import type { GithubReadmeResponse } from '../../types/github';
 import { formatRelativeDate, isSafeExternalUrl } from '../../utils/githubMerge';
+import { fetchGithubReadmeDirect } from '../../utils/githubClientFallback';
 
 interface ProjectModalProps {
   project: ProjectItem | null;
@@ -54,34 +55,40 @@ export default function ProjectModal({ project, onClose }: ProjectModalProps) {
     setReadmeLoading(true);
     setReadmeError(null);
 
-    fetch(`/api/github/readme/${encodeURIComponent(project.repoName)}`, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          let message = 'README excerpt unavailable right now.';
-          try {
-            const body = (await res.json()) as { error?: string };
-            if (body?.error) message = body.error;
-          } catch {
-            // Keep default message
-          }
-          throw new Error(message);
+    const loadReadme = async () => {
+      try {
+        const res = await fetch(`/api/github/readme/${encodeURIComponent(project.repoName!)}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        });
+        if (res.ok) {
+          const data = (await res.json()) as GithubReadmeResponse;
+          cacheRef.current.set(cacheKey, data);
+          setReadme(data);
+          return;
         }
-        return (await res.json()) as GithubReadmeResponse;
-      })
-      .then((data) => {
-        cacheRef.current.set(cacheKey, data);
-        setReadme(data);
-      })
-      .catch((err) => {
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+
+      try {
+        const direct = await fetchGithubReadmeDirect(
+          project.repoName!,
+          project.categoryTag,
+          controller.signal
+        );
+        cacheRef.current.set(cacheKey, direct);
+        setReadme(direct);
+      } catch (err) {
         if ((err as Error)?.name === 'AbortError') return;
         setReadmeError(err instanceof Error ? err.message : 'Unable to load README.');
-      })
-      .finally(() => {
-        setReadmeLoading(false);
-      });
+      }
+    };
+
+    loadReadme().finally(() => {
+      setReadmeLoading(false);
+    });
 
     return () => controller.abort();
   }, [project]);

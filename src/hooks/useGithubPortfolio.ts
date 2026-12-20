@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GithubPortfolioResponse } from '../types/github';
+import { fetchGithubPortfolioDirect } from '../utils/githubClientFallback';
 
 const STORAGE_CACHE_KEY = 'charan-portfolio-github-cache-v1';
 const CLIENT_POLL_INTERVAL_MS = 30 * 1000; // 30 seconds (server uses micro-cache + zero-cost GitHub ETag checks)
@@ -56,32 +57,59 @@ export function useGithubPortfolio(): GithubSyncState {
       const endpoint = forceRefresh
         ? `/api/github/portfolio?refresh=1&_=${ts}`
         : `/api/github/portfolio?_=${ts}`;
-      const res = await fetch(endpoint, {
-        method: 'GET',
-        cache: 'no-store',
-        headers: {
-          Accept: 'application/json',
-          'Cache-Control': 'no-cache',
-          Pragma: 'no-cache',
-        },
-        signal: controller.signal,
-      });
 
-      if (!res.ok) {
-        let message = 'Unable to sync with GitHub right now.';
-        try {
-          const body = (await res.json()) as { error?: string };
-          if (body?.error) message = body.error;
-        } catch {
-          // Keep default error message
+      let backendPayload: GithubPortfolioResponse | null = null;
+      let backendError: string | null = null;
+
+      try {
+        const res = await fetch(endpoint, {
+          method: 'GET',
+          cache: 'no-store',
+          headers: {
+            Accept: 'application/json',
+            'Cache-Control': 'no-cache',
+            Pragma: 'no-cache',
+          },
+          signal: controller.signal,
+        });
+
+        if (res.ok) {
+          backendPayload = (await res.json()) as GithubPortfolioResponse;
+        } else {
+          backendError = `Sync endpoint returned ${res.status}.`;
         }
-        throw new Error(message);
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+        backendError = err instanceof Error ? err.message : 'Unable to reach GitHub sync service.';
       }
 
-      const payload = (await res.json()) as GithubPortfolioResponse;
-      setData(payload);
-      setError(payload.warning ?? null);
-      writeLocalCache(payload);
+      if (
+        !backendPayload ||
+        (backendPayload.source === 'stale-cache' && backendPayload.rateLimitRemaining === 0)
+      ) {
+        try {
+          const directPayload = await fetchGithubPortfolioDirect(controller.signal);
+          setData(directPayload);
+          setError(null);
+          writeLocalCache(directPayload);
+          return;
+        } catch (directErr) {
+          if ((directErr as Error)?.name === 'AbortError') return;
+          if (backendPayload) {
+            setData(backendPayload);
+            setError(backendPayload.warning ?? null);
+            writeLocalCache(backendPayload);
+            return;
+          }
+          throw directErr instanceof Error
+            ? directErr
+            : new Error(backendError || 'Unable to sync with GitHub right now.');
+        }
+      }
+
+      setData(backendPayload);
+      setError(backendPayload.warning ?? null);
+      writeLocalCache(backendPayload);
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') return;
       const message =

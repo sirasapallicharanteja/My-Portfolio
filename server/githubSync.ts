@@ -33,11 +33,13 @@ interface RepoDetailCacheEntry {
   languageBytes: Record<string, number>;
   latestCommit: GithubCommitInfo | null;
   deploymentLiveUrl: string | null;
+  readmeDemoUrl?: string | null;
 }
 
 interface ReadmeCacheEntry {
   pushedAt: string;
   plainText: string;
+  demoUrl?: string | null;
   response: GithubReadmeResponse;
 }
 
@@ -177,6 +179,66 @@ function classifyLiveProvider(url: string): LiveProvider {
   } catch {
     return 'Live';
   }
+}
+
+function isKnownDeploymentHost(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return (
+      host.endsWith('.vercel.app') ||
+      host.endsWith('.netlify.app') ||
+      host.endsWith('.github.io')
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Safely extracts an explicitly labeled Live Demo / Deployment URL from a repo's
+ * actual README markdown (only trusted deployment hosts: Vercel, Netlify, GitHub Pages).
+ */
+function extractReadmeDemoUrl(markdown: string): string | null {
+  if (!markdown) return null;
+  const lines = markdown.split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!/(live\s*demo|live\s*url|live\s*site|deployment|deployed\s*at|preview\s*link|\bdemo\s*:)/i.test(line)) {
+      continue;
+    }
+    const matches = line.match(/https?:\/\/[^\s)>\]"'`]+/gi) ?? [];
+    for (const rawCandidate of matches) {
+      const cleaned = rawCandidate.replace(/[.,;:*_]+$/, '');
+      if (isSafeHttpUrl(cleaned) && isKnownDeploymentHost(cleaned)) {
+        try {
+          return new URL(cleaned).toString();
+        } catch {
+          continue;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function parseNextLinkPage(linkHeader: string | null): number | null {
+  if (!linkHeader) return null;
+  const parts = linkHeader.split(',');
+  for (const part of parts) {
+    if (!/rel\s*=\s*"next"/i.test(part)) continue;
+    const urlMatch = part.match(/<([^>]+)>/);
+    if (!urlMatch?.[1]) continue;
+    try {
+      const parsed = new URL(urlMatch[1]);
+      const pageParam = parsed.searchParams.get('page');
+      if (pageParam && /^\d+$/.test(pageParam)) {
+        return Number(pageParam);
+      }
+    } catch {
+      continue;
+    }
+  }
+  return null;
 }
 
 function buildGithubPagesUrl(owner: string, repoName: string, hasPages: boolean): string | null {
@@ -666,6 +728,20 @@ async function syncViaPublicProfileFallback(username: string): Promise<GithubPor
   }
 
   const encodedUser = encodeURIComponent(username);
+  // Pre-fetch README-declared Live Demo URLs via zero-quota raw.githubusercontent.com
+  const rawDemoByName = new Map<string, string>();
+  await Promise.all(
+    htmlRepos
+      .filter((item) => !item.isFork && !existingByName.get(item.name.toLowerCase())?.liveUrl)
+      .slice(0, 8)
+      .map(async (item) => {
+        const md = await fetchRawReadmeMarkdown(username, item.name);
+        if (!md) return;
+        const demoUrl = extractReadmeDemoUrl(md);
+        if (demoUrl) rawDemoByName.set(item.name.toLowerCase(), demoUrl);
+      })
+  );
+
   const mergedRepos: GithubRepoRecord[] = htmlRepos.map((item) => {
     const existing = existingByName.get(item.name.toLowerCase());
     const effectiveLangs =
@@ -703,8 +779,13 @@ async function syncViaPublicProfileFallback(username: string): Promise<GithubPor
         existing?.repoUrl ??
         `https://github.com/${encodedUser}/${encodeURIComponent(item.name)}`,
       homepageUrl: existing?.homepageUrl ?? null,
-      liveUrl: existing?.liveUrl ?? null,
-      liveProvider: existing?.liveProvider ?? null,
+      liveUrl: existing?.liveUrl ?? rawDemoByName.get(item.name.toLowerCase()) ?? null,
+      liveProvider:
+        existing?.liveUrl
+          ? existing.liveProvider
+          : rawDemoByName.get(item.name.toLowerCase())
+          ? classifyLiveProvider(rawDemoByName.get(item.name.toLowerCase())!)
+          : null,
       primaryLanguage: item.primaryLanguage ?? existing?.primaryLanguage ?? null,
       languages: effectiveLangs,
       languageBytes: effectiveLangBytes,
@@ -777,6 +858,7 @@ async function fetchGithubJson<T>(
   data: T | null;
   notModified: boolean;
   etag: string | null;
+  linkHeader: string | null;
   rateLimitRemaining: number | null;
 }> {
   const url = `https://api.github.com${apiPath}`;
@@ -808,12 +890,14 @@ async function fetchGithubJson<T>(
       }
     }
     const etag = res.headers.get('etag');
+    const linkHeader = res.headers.get('link');
 
     if (res.status === 304) {
       return {
         data: null,
         notModified: true,
         etag: etag || options?.etag || null,
+        linkHeader: null,
         rateLimitRemaining,
       };
     }
@@ -829,10 +913,69 @@ async function fetchGithubJson<T>(
     }
 
     const data = (await res.json()) as T;
-    return { data, notModified: false, etag, rateLimitRemaining };
+    return { data, notModified: false, etag, linkHeader, rateLimitRemaining };
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function fetchAllGithubRepos(
+  encodedUser: string,
+  etag: string | null
+): Promise<{
+  data: RawGithubRepo[] | null;
+  notModified: boolean;
+  etag: string | null;
+  rateLimitRemaining: number | null;
+}> {
+  const firstPage = await fetchGithubJson<RawGithubRepo[]>(
+    `/users/${encodedUser}/repos?per_page=100&sort=pushed&type=owner&page=1`,
+    { etag }
+  );
+
+  if (firstPage.notModified || !Array.isArray(firstPage.data)) {
+    return {
+      data: firstPage.data,
+      notModified: firstPage.notModified,
+      etag: firstPage.etag,
+      rateLimitRemaining: firstPage.rateLimitRemaining,
+    };
+  }
+
+  const byId = new Map<number, RawGithubRepo>();
+  for (const repo of firstPage.data) {
+    byId.set(repo.id, repo);
+  }
+
+  let nextPage = parseNextLinkPage(firstPage.linkHeader);
+  let remaining = firstPage.rateLimitRemaining;
+  const maxPages = 20;
+
+  while (nextPage !== null && nextPage <= maxPages) {
+    if (!process.env.GITHUB_TOKEN?.trim() && remaining !== null && remaining <= 1) {
+      break;
+    }
+    const pageRes = await fetchGithubJson<RawGithubRepo[]>(
+      `/users/${encodedUser}/repos?per_page=100&sort=pushed&type=owner&page=${nextPage}`
+    );
+    if (pageRes.rateLimitRemaining !== null) {
+      remaining = pageRes.rateLimitRemaining;
+    }
+    if (!Array.isArray(pageRes.data) || pageRes.data.length === 0) {
+      break;
+    }
+    for (const repo of pageRes.data) {
+      byId.set(repo.id, repo);
+    }
+    nextPage = parseNextLinkPage(pageRes.linkHeader);
+  }
+
+  return {
+    data: Array.from(byId.values()),
+    notModified: false,
+    etag: firstPage.etag,
+    rateLimitRemaining: remaining,
+  };
 }
 
 async function fetchDeploymentLiveUrl(
@@ -908,6 +1051,8 @@ async function fetchRepoDetails(
       : {};
   let latestCommit: GithubCommitInfo | null = cached?.latestCommit ?? null;
   let deploymentLiveUrl: string | null = cached?.deploymentLiveUrl ?? null;
+  let readmeDemoUrl: string | null =
+    readmeCache.get(repo.id)?.demoUrl ?? cached?.readmeDemoUrl ?? null;
 
   const canSpendDetailQuota =
     hasToken || remainingRef.value === null || remainingRef.value > 4;
@@ -969,6 +1114,51 @@ async function fetchRepoDetails(
           })
           .catch(() => {})
       );
+
+      // Extract explicitly labeled Vercel/Netlify/GitHub Pages Live Demo URL from real README
+      const existingReadme = readmeCache.get(repo.id);
+      if (!existingReadme || existingReadme.pushedAt !== repo.pushed_at) {
+        tasks.push(
+          fetchGithubJson<RawGithubReadme>(
+            `/repos/${encodedOwner}/${encodedRepo}/readme`
+          )
+            .then((res) => {
+              if (res.rateLimitRemaining !== null) remainingRef.value = res.rateLimitRemaining;
+              const rawContent = res.data?.content;
+              if (!rawContent || res.data?.encoding !== 'base64') return;
+              const decoded = Buffer.from(rawContent.replace(/\s+/g, ''), 'base64').toString('utf-8');
+              const demoUrl = extractReadmeDemoUrl(decoded);
+              if (demoUrl) readmeDemoUrl = demoUrl;
+              const parsed = parseReadmePlainText(decoded);
+              readmeCache.set(repo.id, {
+                pushedAt: repo.pushed_at,
+                plainText: parsed.plainText,
+                demoUrl,
+                response: {
+                  repoName: repo.name,
+                  title: parsed.title || repo.name,
+                  excerpt: parsed.excerpt,
+                  highlights: parsed.highlights,
+                  readmeUrl: isSafeHttpUrl(res.data?.html_url)
+                    ? res.data!.html_url!
+                    : `${repo.html_url}#readme`,
+                  updatedAt: repo.pushed_at,
+                  category: classifyProjectCategory({
+                    name: repo.name,
+                    description: repo.description,
+                    topics: Array.isArray(repo.topics) ? repo.topics : [],
+                    languages: Object.keys(languageBytes),
+                    primaryLanguage: repo.language,
+                    isFork: Boolean(repo.fork),
+                    readmeText: parsed.plainText,
+                  }),
+                  available: Boolean(parsed.excerpt || parsed.highlights.length > 0),
+                },
+              });
+            })
+            .catch(() => {})
+        );
+      }
     }
 
     await Promise.all(tasks);
@@ -982,6 +1172,7 @@ async function fetchRepoDetails(
     languageBytes,
     latestCommit,
     deploymentLiveUrl,
+    readmeDemoUrl,
   };
   repoDetailCache.set(repo.id, entry);
   return entry;
@@ -1224,11 +1415,8 @@ async function performSync(forceSecondary = false): Promise<GithubPortfolioRespo
     if (fallback) return fallback;
   }
 
-  // Always check /repos with conditional ETag first (304 costs zero quota and immediately catches new pushes)
-  const reposRes = await fetchGithubJson<RawGithubRepo[]>(
-    `/users/${encodedUser}/repos?per_page=100&sort=pushed&type=owner`,
-    { etag: cachedReposEtag }
-  );
+  // Always check ALL pages of /repos with conditional ETag first (304 costs zero quota and catches new pushes)
+  const reposRes = await fetchAllGithubRepos(encodedUser, cachedReposEtag);
 
   if (reposRes.etag) cachedReposEtag = reposRes.etag;
   if (reposRes.rateLimitRemaining !== null) {
@@ -1348,7 +1536,8 @@ async function performSync(forceSecondary = false): Promise<GithubPortfolioRespo
         };
 
     const pagesUrl = buildGithubPagesUrl(username, repo.name, repo.has_pages);
-    const liveUrl = detail.homepage || detail.deploymentLiveUrl || pagesUrl || null;
+    const readmeDemoUrl = readmeCache.get(repo.id)?.demoUrl ?? detail.readmeDemoUrl ?? null;
+    const liveUrl = detail.homepage || detail.deploymentLiveUrl || pagesUrl || readmeDemoUrl || null;
     const liveProvider = liveUrl ? classifyLiveProvider(liveUrl) : null;
 
     const sortedLangs = Object.entries(detail.languageBytes)
@@ -1479,6 +1668,43 @@ export async function getGithubPortfolioData(options?: {
   }
 }
 
+async function fetchRawReadmeMarkdown(
+  owner: string,
+  repoName: string,
+  branch = 'HEAD'
+): Promise<string | null> {
+  const safeOwner = encodeURIComponent(owner);
+  const safeRepo = encodeURIComponent(repoName);
+  const safeBranch = encodeURIComponent(branch);
+  const candidates = [`README.md`, `readme.md`, `Readme.md`];
+
+  for (const filename of candidates) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch(
+        `https://raw.githubusercontent.com/${safeOwner}/${safeRepo}/${safeBranch}/${filename}`,
+        {
+          method: 'GET',
+          cache: 'no-store',
+          headers: { 'User-Agent': 'charan-teja-portfolio-sync' },
+          signal: controller.signal,
+        }
+      );
+      if (res.ok) {
+        const text = await res.text();
+        if (text && text.trim().length > 0) return text;
+      }
+      if (res.status === 404) continue;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  return null;
+}
+
 /**
  * Fetches & caches a safe plain-text README excerpt for a synced public repository.
  * Strictly validates the requested repo name against the live synced repository list.
@@ -1522,6 +1748,7 @@ export async function getGithubReadme(repoName: string): Promise<GithubReadmeRes
     }
 
     const decoded = Buffer.from(rawContent.replace(/\s+/g, ''), 'base64').toString('utf-8');
+    const demoUrl = extractReadmeDemoUrl(decoded);
     const parsed = parseReadmePlainText(decoded);
     const refinedCategory = classifyProjectCategory({
       name: matchedRepo.name,
@@ -1549,17 +1776,33 @@ export async function getGithubReadme(repoName: string): Promise<GithubReadmeRes
     readmeCache.set(matchedRepo.id, {
       pushedAt: matchedRepo.pushedAt,
       plainText: parsed.plainText,
+      demoUrl,
       response,
     });
 
-    // Update cached repo classification in place so subsequent responses reflect README signals
-    if (cachedResponse && refinedCategory !== matchedRepo.category) {
+    // Update cached repo classification & README-verified demo URL in place
+    if (
+      cachedResponse &&
+      (refinedCategory !== matchedRepo.category || (!matchedRepo.liveUrl && demoUrl))
+    ) {
       cachedResponse = {
         ...cachedResponse,
         repositories: cachedResponse.repositories.map((r) =>
-          r.id === matchedRepo.id ? { ...r, category: refinedCategory } : r
+          r.id === matchedRepo.id
+            ? {
+                ...r,
+                category: refinedCategory,
+                liveUrl: r.liveUrl || demoUrl || null,
+                liveProvider: r.liveUrl
+                  ? r.liveProvider
+                  : demoUrl
+                  ? classifyLiveProvider(demoUrl)
+                  : null,
+              }
+            : r
         ),
       };
+      saveDiskCache();
     }
 
     return response;
@@ -1582,6 +1825,63 @@ export async function getGithubReadme(repoName: string): Promise<GithubReadmeRes
       });
       return missing;
     }
+
+    // Zero-quota fallback via raw.githubusercontent.com when REST API is rate-limited
+    const rawMd = await fetchRawReadmeMarkdown(username, matchedRepo.name, matchedRepo.defaultBranch || 'HEAD');
+    if (rawMd) {
+      const demoUrl = extractReadmeDemoUrl(rawMd);
+      const parsed = parseReadmePlainText(rawMd);
+      const refinedCategory = classifyProjectCategory({
+        name: matchedRepo.name,
+        description: matchedRepo.description,
+        topics: matchedRepo.topics,
+        languages: matchedRepo.languages,
+        primaryLanguage: matchedRepo.primaryLanguage,
+        isFork: matchedRepo.isFork,
+        readmeText: parsed.plainText,
+      });
+      const fallbackResponse: GithubReadmeResponse = {
+        repoName: matchedRepo.name,
+        title: parsed.title || matchedRepo.name,
+        excerpt: parsed.excerpt,
+        highlights: parsed.highlights,
+        readmeUrl: `${matchedRepo.repoUrl}#readme`,
+        updatedAt: matchedRepo.pushedAt,
+        category: refinedCategory,
+        available: Boolean(parsed.excerpt || parsed.highlights.length > 0),
+      };
+      readmeCache.set(matchedRepo.id, {
+        pushedAt: matchedRepo.pushedAt,
+        plainText: parsed.plainText,
+        demoUrl,
+        response: fallbackResponse,
+      });
+      if (
+        cachedResponse &&
+        (refinedCategory !== matchedRepo.category || (!matchedRepo.liveUrl && demoUrl))
+      ) {
+        cachedResponse = {
+          ...cachedResponse,
+          repositories: cachedResponse.repositories.map((r) =>
+            r.id === matchedRepo.id
+              ? {
+                  ...r,
+                  category: refinedCategory,
+                  liveUrl: r.liveUrl || demoUrl || null,
+                  liveProvider: r.liveUrl
+                    ? r.liveProvider
+                    : demoUrl
+                    ? classifyLiveProvider(demoUrl)
+                    : null,
+                }
+              : r
+          ),
+        };
+        saveDiskCache();
+      }
+      return fallbackResponse;
+    }
+
     if (cached) {
       return cached.response;
     }
